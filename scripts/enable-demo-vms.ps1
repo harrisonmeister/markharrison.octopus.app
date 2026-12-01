@@ -9,6 +9,8 @@
 # Project variables:
 #   Project.markharrison.OIDC.Account   Generic OIDC account for this instance (view/edit targets, create tasks)
 #   Project.Vm.Environments             Same VM-to-environment map as Register Demo VMs; only the VM names are used
+#   Project.Vm.LinkedTargets            Optional, other targets on the same VMs to include, comma-separated,
+#                                       e.g. retail-pos-api-1,retail-pos-api-2
 
 $ErrorActionPreference = "Stop"
 
@@ -42,6 +44,10 @@ $spaceName = $OctopusParameters["Octopus.Space.Name"]
 # VM names are the keys of "vm=env|env,vm=env"
 $vmNames = @($OctopusParameters["Project.Vm.Environments"] -split ',' |
              ForEach-Object { ($_ -split '=', 2)[0].Trim() } | Where-Object { $_ })
+
+# Plus any other targets that live on the same VMs (e.g. the retail-pos-api targets)
+$vmNames += @(($OctopusParameters["Project.Vm.LinkedTargets"] ?? "") -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$vmNames  = @($vmNames | Select-Object -Unique)
 
 $headers = @{ Authorization = "Bearer $(Get-OidcAccessToken -AccountVariable 'Project.markharrison.OIDC.Account' -Server $server)" }
 

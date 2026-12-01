@@ -31,6 +31,9 @@
 #   Project.Vm.ExtraTags                Optional tags added to every VM, on top of the tags copied from demo
 #   Project.Vm.LinuxTentacleInstance    Optional, Linux Tentacle instance name (default Tentacle)
 #   Project.Vm.Parallelism              Optional, how many VMs to update at once (default 6)
+#   Project.Vm.LinkedTargets            Optional, other targets on the same VMs, comma-separated (e.g.
+#                                       retail-pos-api-1,retail-pos-api-2). Re-enabled if Disable Demo VMs disabled
+#                                       them; their thumbprints are updated by the later steps in this runbook.
 
 $ErrorActionPreference = "Stop"
 
@@ -298,6 +301,19 @@ foreach ($r in ($vmResults | Sort-Object { [array]::IndexOf($vmNames, $_.Vm) }))
         Write-Host "Registered '$vm' in $spaceName ($($saved.Id)) in $($vmEnvMap[$vm] -join ', ') with tags $($saved.Roles -join ', ')."
     }
     $registered += $saved
+}
+
+# Re-enable linked targets that the Friday clean-up disabled. Their thumbprints are updated by the
+# "Update retail-pos-api-*" steps that run after this one.
+foreach ($name in (Split-List $OctopusParameters["Project.Vm.LinkedTargets"])) {
+    foreach ($t in @(Get-Target -Server $server -SpaceId $spaceId -Name $name -Headers $headers)) {
+        if (-not $t.IsDisabled) { continue }
+        $lm = Invoke-RestMethod -Uri "$server/api/$spaceId/machines/$($t.Id)" -Headers $headers
+        $lm.IsDisabled = $false
+        Invoke-RestMethod -Method Put -Uri "$server/api/$spaceId/machines/$($lm.Id)" -Headers $headers `
+            -Body ($lm | ConvertTo-Json -Depth 10) -ContentType "application/json" | Out-Null
+        Write-Host "Re-enabled linked target '$name' ($($lm.Id))."
+    }
 }
 
 # 5. Health check every target once
