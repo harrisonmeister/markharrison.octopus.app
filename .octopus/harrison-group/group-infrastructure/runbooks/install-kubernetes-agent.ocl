@@ -36,7 +36,7 @@ process {
             properties = {
                 Octopus.Action.Azure.AccountId = "#{Project.Azure.Account}"
                 Octopus.Action.GitRepository.Source = "Project"
-                Octopus.Action.Script.ScriptFileName = "scripts/register-k8s.agent.ps1"
+                Octopus.Action.Script.ScriptFileName = "scripts/register-k8s-agent.ps1"
                 Octopus.Action.Script.ScriptSource = "GitRepository"
             }
             worker_pool = "hosted-ubuntu"
