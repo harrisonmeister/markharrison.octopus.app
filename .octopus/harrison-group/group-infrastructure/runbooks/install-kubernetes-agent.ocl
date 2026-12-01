@@ -48,4 +48,33 @@ process {
             }
         }
     }
+
+    step "notify-on-failure" {
+        condition = "Failure"
+        name = "Notify on failure"
+
+        action {
+            action_type = "Octopus.Email"
+            properties = {
+                Octopus.Action.Email.Body = <<-EOT
+                    The weekly Kubernetes agent install failed.
+                    
+                    Runbook: #{Octopus.Runbook.Name}
+                    Space:   #{Octopus.Space.Name}
+                    Task:    #{Octopus.Web.ServerUri}/app#/#{Octopus.Space.Id}/tasks/#{Octopus.Task.Id}
+                    
+                    Error:
+                    #{Octopus.Deployment.Error}
+                    
+                    #{Octopus.Deployment.ErrorDetail}
+                    
+                    Common causes:
+                    - Demo cluster not found or unhealthy after 30 minutes (step 1)
+                    - Azure, Docker Hub or service account permissions (step 2)
+                    EOT
+                Octopus.Action.Email.Subject = "Shared cluster agent install failed (#{Octopus.Environment.Name})"
+                Octopus.Action.Email.To = "mark.harrison@octopus.com"
+            }
+        }
+    }
 }
