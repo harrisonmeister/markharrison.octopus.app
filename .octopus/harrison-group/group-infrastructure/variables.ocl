@@ -91,5 +91,5 @@ variable "Project.Vm.LinuxTentacleInstance" {
 }
 
 variable "Project.Vm.LinkedTargets" {
-    value "Project.Vm.LinkedTargets" {}
+    value "retail-pos-api-1,retail-pos-api-2" {}
 }
