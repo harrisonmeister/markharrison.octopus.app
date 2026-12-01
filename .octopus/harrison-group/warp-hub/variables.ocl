@@ -3,3 +3,29 @@ variable "Project.ImageAttestations.DockerAccount" {
 
     value "docker-harrisonmeister" {}
 }
+
+variable "Project.WarpHub.Ingress.HostName" {
+    value "warp-hub-dev.harrisonmeister" {
+        environment = ["development"]
+    }
+
+    value "warp-hub-test.harrisonmeister" {
+        environment = ["test"]
+    }
+
+    value "warp-hub-prod.harrisonmeister" {
+        environment = ["production"]
+    }
+}
+
+variable "Project.WarpHub.ReplicaCount" {
+    value "3" {}
+
+    value "4" {
+        environment = ["test"]
+    }
+
+    value "5" {
+        environment = ["production"]
+    }
+}
