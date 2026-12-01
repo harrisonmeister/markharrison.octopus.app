@@ -89,3 +89,7 @@ variable "Project.Vm.Environments" {
 variable "Project.Vm.LinuxTentacleInstance" {
     value "Tentacle" {}
 }
+
+variable "Project.Vm.LinkedTargets" {
+    value "Project.Vm.LinkedTargets" {}
+}
