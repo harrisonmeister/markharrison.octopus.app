@@ -48,6 +48,6 @@ process_template "update-warp-hub-application-manifests" {
     }
 
     parameter "Template.Slack.Webhook" {
-        value = "#{Project.ImageAttestations.GitHubToken}"
+        value = "#{Notification.Slack.Webhook}"
     }
 }
