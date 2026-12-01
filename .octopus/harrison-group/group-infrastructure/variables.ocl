@@ -73,7 +73,3 @@ variable "Project.Demo.WaitMinutes" {
 variable "Project.Demo.Aks.ClusterName" {
     value "demo-octopus-app-aks-main" {}
 }
-
-variable "Project.Octopus.Thumbprint" {
-    value {}
-}
