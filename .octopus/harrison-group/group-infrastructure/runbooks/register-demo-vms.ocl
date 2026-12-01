@@ -35,6 +35,37 @@ process {
         }
     }
 
+    step "update-retail-pos-api-1" {
+        name = "Update retail-pos-api-1"
+
+        action {
+            properties = {
+                Octopus.Action.Template.Id = "ActionTemplates-2169"
+                Octopus.Action.Template.Version = "3"
+                ServiceAccount = "Project.markharrison.OIDC.Account"
+                SourceMachineName = "demo-app-1"
+                TargetMachineName = "retail-pos-api-1"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "update-retail-pos-api-2" {
+        name = "Update retail-pos-api-2"
+        start_trigger = "StartWithPrevious"
+
+        action {
+            properties = {
+                Octopus.Action.Template.Id = "ActionTemplates-2169"
+                Octopus.Action.Template.Version = "3"
+                ServiceAccount = "Project.markharrison.OIDC.Account"
+                SourceMachineName = "demo-iis-4"
+                TargetMachineName = "retail-pos-api-2"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
     step "notify-on-failure" {
         condition = "Failure"
         name = "Notify on failure"
@@ -60,6 +91,7 @@ process {
                     EOT
                 Octopus.Action.Email.Subject = "Demo VM registration failed (#{Octopus.Environment.Name})"
                 Octopus.Action.Email.To = "mark.harrison@octopus.com"
+                Octopus.Action.RunOnServer = "false"
             }
         }
     }
