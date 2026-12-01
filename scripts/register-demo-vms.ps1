@@ -8,7 +8,8 @@
 # 3. For the rest, adds this instance's thumbprint to the Tentacle's trust list and restarts it
 #    (az vm run-command), running the VMs in parallel.
 # 4. Creates or updates each target here, using the VM's Azure DNS name. An existing target with
-#    the same name is updated in place, so it keeps its ID, policy, tenants and history.
+#    the same name is updated in place, so it keeps its ID, policy, tenants and history, and is
+#    re-enabled if the Friday clean-up disabled it.
 # 5. Health checks every target. If any VM failed along the way, the step fails at the end.
 #
 # Running it again is safe: VMs that are already set up only get their target details refreshed.
@@ -277,6 +278,10 @@ foreach ($r in ($vmResults | Sort-Object { [array]::IndexOf($vmNames, $_.Vm) }))
         }
         $m.EnvironmentIds = $envIds
         $m.Roles          = $roles
+        if ($m.IsDisabled) {
+            $m.IsDisabled = $false
+            Write-Host "Re-enabling '$vm' (it was disabled by the Friday clean-up)."
+        }
         $saved = Invoke-RestMethod -Method Put -Uri "$server/api/$spaceId/machines/$($m.Id)" -Headers $headers `
                  -Body ($m | ConvertTo-Json -Depth 10) -ContentType "application/json"
         Write-Host "Updated '$vm' ($($saved.Id)) in $($vmEnvMap[$vm] -join ', ') with tags $($saved.Roles -join ', ')."
