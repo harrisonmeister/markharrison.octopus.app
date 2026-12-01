@@ -130,8 +130,17 @@ foreach ($vm in $vmNames) {
     $ep         = $demoTarget.Endpoint
 
     # 2. Trust this instance and restart the Tentacle
-    $osType = az vm show --resource-group $resourceGroup --name $vm --query "storageProfile.osDisk.osType" -o tsv --only-show-errors
-    if ($LASTEXITCODE -ne 0 -or -not $osType) { $problems += "$vm not found in resource group '$resourceGroup'"; continue }
+    $vmInfo = az vm show --show-details --resource-group $resourceGroup --name $vm `
+              --query "{os:storageProfile.osDisk.osType, fqdns:fqdns}" -o json --only-show-errors | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or -not $vmInfo.os) { $problems += "$vm not found in resource group '$resourceGroup'"; continue }
+    $osType = $vmInfo.os
+
+    # Use the VM's Azure DNS name rather than demo's IP address, keeping demo's port
+    $demoUri  = [uri]$ep.Uri
+    $fqdn     = ($vmInfo.fqdns -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -First 1)
+    $tentacleUri = if ($fqdn) { "https://${fqdn}:$($demoUri.Port)/" } else { $ep.Uri }
+    if (-not $fqdn) { Write-Warning "$vm has no Azure DNS name, so its IP address from demo is used: $($ep.Uri)" }
+    Write-Host "Tentacle URL: $tentacleUri"
 
     if ($osType -eq "Windows") {
         $cmdId  = "RunPowerShellScript"
@@ -163,7 +172,7 @@ foreach ($vm in $vmNames) {
         Roles                           = @(@($demoTarget.Roles) + $extraTags | Select-Object -Unique)
         TenantedDeploymentParticipation = "Untenanted"
         MachinePolicyId                 = $policy.Id
-        Endpoint                        = @{ CommunicationStyle = "TentaclePassive"; Uri = $ep.Uri; Thumbprint = $ep.Thumbprint }
+        Endpoint                        = @{ CommunicationStyle = "TentaclePassive"; Uri = $tentacleUri; Thumbprint = $ep.Thumbprint }
     } | ConvertTo-Json -Depth 5
     $new = Invoke-RestMethod -Method Post -Uri "$server/api/$spaceId/machines" -Headers $headers -Body $body -ContentType "application/json"
     Write-Host "Registered '$vm' in $spaceName ($($new.Id)) in $($vmEnvMap[$vm] -join ', ') with tags $($new.Roles -join ', ')."
