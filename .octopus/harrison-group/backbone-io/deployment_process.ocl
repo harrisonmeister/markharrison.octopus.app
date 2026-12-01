@@ -1,0 +1,81 @@
+step "notify-deployment-started" {
+    condition = "Always"
+    name = "Notify deployment started"
+
+    action {
+        properties = {
+            Octopus.Action.Template.Id = "ActionTemplates-1934"
+            Octopus.Action.Template.Version = "15"
+            ssn_Channel = "#{Notification.Slack.Channel}"
+            ssn_Color = "#{Notification.Slack.Color}"
+            ssn_HookUrl = "#{Notification.Slack.Webhook}"
+            ssn_IconUrl = "https://octopus.com/content/resources/favicon.png"
+            ssn_Message = "#{Notification.Slack.Status.Message}"
+            ssn_Title = "#{Notification.Slack.Status.Deployment.Title}"
+            ssn_Username = "Octopus Deploy"
+        }
+        worker_pool = "hosted-ubuntu"
+    }
+}
+
+step "update-backbone-io-kustomize-files" {
+    name = "Update backbone-io kustomize files"
+
+    action {
+        action_type = "Octopus.ArgoCDUpdateManifests"
+        properties = {
+            Octopus.Action.ArgoCD.CommitMessageDescription = <<-EOT
+                Project: #{Octopus.Project.Slug}
+                Environment: #{Octopus.Environment.Slug}#{if Octopus.Deployment.Tenant.Slug }
+                Tenant: #{Octopus.Deployment.Tenant.Slug}#{/if}
+                EOT
+            Octopus.Action.ArgoCD.CommitMessageSummary = "Updated Manifests with Release: #{Octopus.Release.Number}"
+            Octopus.Action.ArgoCD.CommitMethod = "PerEnvironment"
+            Octopus.Action.ArgoCD.InputPath = "input-templates/backbone-io"
+            Octopus.Action.ArgoCD.PullRequest.Environments = "production"
+            Octopus.Action.ArgoCD.StepVerification.Method = "PullRequestMerged"
+            Octopus.Action.GitRepository.Source = "External"
+            Octopus.Action.Script.ScriptSource = "GitRepository"
+        }
+        worker_pool = "hosted-ubuntu"
+
+        git_dependencies {
+            default_branch = "main"
+            file_path_filters = ["input-templates/backbone-io", "input-templates/backbone-io/**/*"]
+            git_credential_id = "GitCredentials-178"
+            git_credential_type = "Library"
+            repository_uri = "https://github.com/harrisonmeister/kubernetes-apps.git"
+        }
+
+        packages "nginx" {
+            acquisition_location = "NotAcquired"
+            feed = "docker-hub"
+            package_id = "nginx"
+            properties = {
+                Extract = "False"
+                Purpose = "DockerImageReference"
+                SelectionMode = "immediate"
+            }
+        }
+    }
+}
+
+step "notify-status-of-deployment" {
+    condition = "Always"
+    name = "Notify status of deployment"
+
+    action {
+        properties = {
+            Octopus.Action.Template.Id = "ActionTemplates-1934"
+            Octopus.Action.Template.Version = "15"
+            ssn_Channel = "#{Notification.Slack.Channel}"
+            ssn_Color = "#{Notification.Slack.Color}"
+            ssn_HookUrl = "#{Notification.Slack.Webhook}"
+            ssn_IconUrl = "https://octopus.com/content/resources/favicon.png"
+            ssn_Message = "#{Notification.Slack.Status.Message}"
+            ssn_Title = "#{Notification.Slack.Status.Deployment.Title}"
+            ssn_Username = "Octopus Deploy"
+        }
+        worker_pool = "hosted-ubuntu"
+    }
+}

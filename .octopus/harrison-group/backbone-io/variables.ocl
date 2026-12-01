@@ -1,0 +1,11 @@
+variable "Project.BackboneIO.ReplicaCount" {
+    value "2" {
+        environment = ["test"]
+    }
+
+    value "2" {}
+
+    value "3" {
+        environment = ["production"]
+    }
+}
