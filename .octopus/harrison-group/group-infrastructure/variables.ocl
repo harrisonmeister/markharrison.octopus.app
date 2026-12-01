@@ -74,10 +74,6 @@ variable "Project.Demo.Aks.ClusterName" {
     value "demo-octopus-app-aks-main" {}
 }
 
-variable "Project.Vm.LinuxTentacleInstance" {
-    value {}
-}
-
 variable "Project.Vm.ExtraTags" {
     value {}
 }
@@ -88,4 +84,8 @@ variable "Project.Vm.ResourceGroup" {
 
 variable "Project.Vm.Environments" {
     value "demo-app-1=production,demo-iis-1=development,demo-iis-2=test,demo-iis-3=production,demo-iis-4=production,demo-java=development|test|production" {}
+}
+
+variable "Project.Vm.LinuxTentacleInstance" {
+    value "Tentacle" {}
 }
