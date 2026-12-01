@@ -225,16 +225,20 @@ $vmResults = $vmNames | ForEach-Object -ThrottleLimit $throttle -Parallel {
                 $script = "`$t = 'C:\Program Files\Octopus Deploy\Tentacle\Tentacle.exe'; " +
                           "& `$t configure --instance Tentacle --trust=$thumbprint --console; " +
                           "if (`$LASTEXITCODE -ne 0) { throw 'Tentacle configure failed' }; " +
-                          "& `$t service --instance Tentacle --restart --console"
+                          "& `$t service --instance Tentacle --restart --console; " +
+                          "if (`$LASTEXITCODE -ne 0) { throw 'Tentacle restart failed' }; Write-Output TRUST_OK"
             } else {
                 $cmdId  = "RunShellScript"
                 $script = "set -e; /opt/octopus/tentacle/Tentacle configure --instance $linuxInstance --trust=$thumbprint; " +
-                          "/opt/octopus/tentacle/Tentacle service --instance $linuxInstance --restart"
+                          "/opt/octopus/tentacle/Tentacle service --instance $linuxInstance --restart; echo TRUST_OK"
             }
             $run = az vm run-command invoke --resource-group $resourceGroup --name $vm --command-id $cmdId `
                    --scripts $script -o json --only-show-errors | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0) { throw "az vm run-command failed" }
-            $run.value | ForEach-Object { if ($_.message) { $result.Log.Add($_.message.Trim()) } }
+            $output = ($run.value | ForEach-Object { $_.message }) -join "`n"
+            $result.Log.Add($output.Trim())
+            # az reports success even when the script on the VM fails, so look for the marker it prints at the end
+            if ($output -notmatch 'TRUST_OK') { throw "the trust/restart script on the VM didn't finish. See its output above." }
         }
     }
     catch {
