@@ -41,6 +41,11 @@ process {
             }
             worker_pool = "hosted-ubuntu"
             worker_pool_variable = ""
+
+            container {
+                feed = "docker-hub"
+                image = "octopusdeploy/worker-tools:6.6.8-ubuntu.24.04"
+            }
         }
     }
 }
