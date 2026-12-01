@@ -24,10 +24,6 @@ variable "Project.Azure.Account" {
     value "octopus-demos-and-support" {}
 }
 
-variable "Project.Demo.Aks.ClusterName" {
-    value "demo-octopus-app-aks-main" {}
-}
-
 variable "Project.Demo.Aks.ResourceGroup" {
     value "demo.octopus.app" {}
 }
@@ -50,10 +46,6 @@ variable "Project.Demo.SpaceId" {
     value "Spaces-1" {}
 }
 
-variable "Project.Demo.WaitMinutes" {
-    value "2" {}
-}
-
 variable "Project.DockerHub.Account" {
     type = "UsernamePasswordAccount"
 
@@ -72,4 +64,12 @@ variable "Project.Demo.SpaceName" {
 
 variable "Project.Agent.ChartVersion" {
     value "3.*.*" {}
+}
+
+variable "Project.Demo.Aks.ClusterName" {
+    value "z-demo-octopus-app-aks-main" {}
+}
+
+variable "Project.Demo.WaitMinutes" {
+    value "1" {}
 }
