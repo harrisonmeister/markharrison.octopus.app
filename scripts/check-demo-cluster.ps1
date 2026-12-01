@@ -4,7 +4,7 @@
 # Project variables:
 #   Project.demo.OIDC.Account        Generic OIDC account. Audience = service account ID on demo.octopus.app
 #   Project.Demo.ServerUrl          https://demo.octopus.app
-#   Project.Demo.SpaceId            Space ID of the demo space, e.g. Spaces-1
+#   Project.Demo.SpaceName          Name of the demo space; its ID is looked up
 #   Project.Demo.Aks.ClusterName    AKS cluster name. Demo registers its agent target under this name.
 #   Project.Demo.RequireHealthy     True to require a healthy target, not just one that exists (default True)
 #   Project.Demo.WaitMinutes        How long to keep checking before failing (default 30)
@@ -33,10 +33,20 @@ function Get-OidcAccessToken {
 }
 
 $server         = $OctopusParameters["Project.Demo.ServerUrl"].TrimEnd('/')
-$spaceId        = $OctopusParameters["Project.Demo.SpaceId"]
+$spaceName      = $OctopusParameters["Project.Demo.SpaceName"]
 $targetName     = $OctopusParameters["Project.Demo.Aks.ClusterName"]
 $requireHealthy = ($OctopusParameters["Project.Demo.RequireHealthy"] ?? "True") -eq "True"
 $waitMinutes    = [int]($OctopusParameters["Project.Demo.WaitMinutes"] ?? "30")
+
+# Look up the demo space ID from its name
+$token   = Get-OidcAccessToken -AccountVariable "Project.demo.OIDC.Account" -Server $server
+$headers = @{ Authorization = "Bearer $token" }
+$n       = [uri]::EscapeDataString($spaceName)
+$space   = (Invoke-RestMethod -Uri "$server/api/spaces?partialName=$n&take=100" -Headers $headers).Items |
+           Where-Object { $_.Name -eq $spaceName } | Select-Object -First 1
+if (-not $space) { throw "Space '$spaceName' not found in $server, or the service account can't see it." }
+$spaceId = $space.Id
+Write-Host "Demo space '$spaceName' is $spaceId."
 
 $deadline = (Get-Date).AddMinutes($waitMinutes)
 $healthyStates = @("Healthy", "HasWarnings")
@@ -57,6 +67,6 @@ while ($true) {
     if ((Get-Date) -ge $deadline) {
         throw "Demo cluster '$targetName' $state in $server after $waitMinutes minutes."
     }
-    Write-Host "Demo cluster '$targetName' $state. Checking again in 30 seconds."
-    Start-Sleep -Seconds 30
+    Write-Host "Demo cluster '$targetName' $state. Checking again in 2 minutes."
+    Start-Sleep -Seconds 120
 }
