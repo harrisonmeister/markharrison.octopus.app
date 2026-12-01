@@ -65,3 +65,7 @@ variable "Project.markharrison.OIDC.Account" {
 
     value "harrison-group-oidc-svc" {}
 }
+
+variable "Project.Demo.SpaceName" {
+    value "Administration" {}
+}
