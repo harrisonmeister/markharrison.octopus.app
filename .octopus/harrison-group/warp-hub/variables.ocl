@@ -1,0 +1,5 @@
+variable "Project.ImageAttestations..DockerAccount" {
+    type = "UsernamePasswordAccount"
+
+    value "docker-harrisonmeister" {}
+}
