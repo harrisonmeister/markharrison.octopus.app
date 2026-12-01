@@ -66,10 +66,10 @@ variable "Project.Agent.ChartVersion" {
     value "3.*.*" {}
 }
 
-variable "Project.Demo.Aks.ClusterName" {
-    value "z-demo-octopus-app-aks-main" {}
-}
-
 variable "Project.Demo.WaitMinutes" {
     value "1" {}
+}
+
+variable "Project.Demo.Aks.ClusterName" {
+    value "demo-octopus-app-aks-main" {}
 }
