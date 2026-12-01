@@ -2,7 +2,7 @@ name = "Copy tentacle thumbprints for retail machines"
 cancel_queued_tasks = true
 cancel_running_tasks = true
 default_guided_failure_mode = "EnvironmentDefault"
-description = ""
+description = "Copies the Tentacle thumbprint from the demo VM targets onto the retail targets that share those VMs: demo-app-1 to retail-pos-api-1, and demo-iis-4 to retail-pos-api-2. Run it after the demo VMs are rebuilt and registered, so the retail targets pick up the new Tentacle certificates. The same steps run at the end of Register Demo VMs."
 environment_scope = "Specified"
 environments = ["sync"]
 
