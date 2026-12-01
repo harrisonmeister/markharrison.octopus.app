@@ -1,0 +1,104 @@
+name = "Install K8s Agent on Shared Cluster"
+default_guided_failure_mode = "EnvironmentDefault"
+description = ""
+environment_scope = "Specified"
+environments = ["sync"]
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 5
+    type = "Count"
+}
+
+process {
+    step "install-nfs-csi-driver" {
+        name = "Install NFS CSI Driver"
+        properties = {
+            Octopus.Action.TargetRoles = "demo-k8s-cluster"
+        }
+
+        action {
+            action_type = "Octopus.KubernetesRunScript"
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    helm upgrade --install --atomic \
+                    --repo https://raw.githubusercontent.com/kubernetes-csi/csi-driver-nfs/master/charts \
+                    --namespace kube-system \
+                    --version v4.6.0 \
+                    csi-driver-nfs \
+                    csi-driver-nfs
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "Bash"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopuslabs/k8s-workertools:latest"
+            }
+        }
+    }
+
+    step "install-kubernetes-agent" {
+        name = "Install Kubernetes Agent"
+        properties = {
+            Octopus.Action.TargetRoles = "demo-k8s-cluster"
+        }
+
+        action {
+            action_type = "Octopus.KubernetesRunScript"
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    $namespace = $OctopusParameters["Project.CleanedSpaceName"]
+                    $targetName = $OctopusParameters["Project.K8s.Agent.Name"]
+                    $space = $OctopusParameters["Octopus.Space.Name"]
+                    $environment = $OctopusParameters["Project.K8s.Agent.Environment"]
+                    $apiKey = $OctopusParameters["Global.Octopus.ApiKey"]
+                    $agentVersion = $OctopusParameters["Octopus.Action.Package[kubernetes-agent].PackageVersion"]
+                    
+                    # need to set experimental for AKS
+                    #$env:HELM_EXPERIMENTAL_OCI=1
+                    
+                    helm upgrade --install --atomic `
+                    --set agent.acceptEula="Y" `
+                    --set agent.targetName="$targetName" `
+                    --set agent.serverUrl="https://demo.octopus.app/" `
+                    --set agent.serverCommsAddress="https://polling.demo.octopus.app/" `
+                    --set agent.space="$space" `
+                    --set agent.targetEnvironments="{$environment}" `
+                    --set agent.targetRoles="{demo-k8s-agent}" `
+                    --set agent.serverApiKey="$apiKey" `
+                    --create-namespace --namespace "$namespace-k8s-agent" `
+                    --version "$agentVersion" `
+                    $namespace-k8s-agent `
+                    oci://registry-1.docker.io/octopusdeploy/kubernetes-agent
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopuslabs/k8s-workertools:latest"
+            }
+
+            packages "kubernetes-agent" {
+                acquisition_location = "NotAcquired"
+                feed = "docker-hub"
+                package_id = "octopusdeploy/kubernetes-agent"
+                properties = {
+                    Extract = "False"
+                    Purpose = ""
+                    SelectionMode = "immediate"
+                }
+            }
+        }
+    }
+}

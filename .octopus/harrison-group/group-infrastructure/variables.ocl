@@ -1,0 +1,67 @@
+variable "Project.Agent.Environments" {
+    value "development,test,staging,production,security,dr" {}
+}
+
+variable "Project.Agent.HelmRelease" {
+    value "markharrison-octopus-app-aks-main" {}
+}
+
+variable "Project.Agent.Name" {
+    value "demo-aks-main" {}
+}
+
+variable "Project.Agent.Namespace" {
+    value "octopus-agent-markharrison-octopus-app" {}
+}
+
+variable "Project.Agent.Tags" {
+    value "demo-k8s-cluster" {}
+}
+
+variable "Project.Azure.Account" {
+    type = "AzureAccount"
+
+    value "octopus-demos-and-support" {}
+}
+
+variable "Project.Demo.Aks.ClusterName" {
+    value "demo-octopus-app-aks-main" {}
+}
+
+variable "Project.Demo.Aks.ResourceGroup" {
+    value "demo.octopus.app" {}
+}
+
+variable "Project.demo.OIDC.Account" {
+    type = "GenericOidcAccount"
+
+    value "demo-octopus-app-oidc-svc" {}
+}
+
+variable "Project.Demo.RequireHealthy" {
+    value "True" {}
+}
+
+variable "Project.Demo.ServerUrl" {
+    value "https://demo.octopus.app" {}
+}
+
+variable "Project.Demo.SpaceId" {
+    value "Spaces-1" {}
+}
+
+variable "Project.Demo.WaitMinutes" {
+    value "2" {}
+}
+
+variable "Project.DockerHub.Account" {
+    type = "UsernamePasswordAccount"
+
+    value "docker-harrisonmeister" {}
+}
+
+variable "Project.markharrison.OIDC.Account" {
+    type = "GenericOidcAccount"
+
+    value "harrison-group-oidc-svc" {}
+}

@@ -1,0 +1,48 @@
+name = "Copy tentacle thumbprints for retail machines"
+cancel_queued_tasks = true
+cancel_running_tasks = true
+default_guided_failure_mode = "EnvironmentDefault"
+description = ""
+environment_scope = "Specified"
+environments = ["sync"]
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    type = "Default"
+}
+
+process {
+    step "update-retail-pos-api-1" {
+        name = "Update retail-pos-api-1"
+
+        action {
+            properties = {
+                Octopus.Action.Template.Id = "ActionTemplates-2169"
+                Octopus.Action.Template.Version = "3"
+                ServiceAccount = "Global.Octopus.OIDC.Account"
+                SourceMachineName = "demo-app-1"
+                TargetMachineName = "retail-pos-api-1"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "update-retail-pos-api-2" {
+        name = "Update retail-pos-api-2"
+        start_trigger = "StartWithPrevious"
+
+        action {
+            properties = {
+                Octopus.Action.Template.Id = "ActionTemplates-2169"
+                Octopus.Action.Template.Version = "3"
+                ServiceAccount = "Global.Octopus.OIDC.Account"
+                SourceMachineName = "demo-iis-4"
+                TargetMachineName = "retail-pos-api-2"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+}
