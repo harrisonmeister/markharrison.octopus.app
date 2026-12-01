@@ -1,0 +1,53 @@
+process_template "verify-warp-hub-image" {
+    name = "Verify warp-hub image"
+    process_template_slug = "github-verify-build-artifacts-docker"
+    version_mask = "1.X"
+
+    package_parameter "Template.SBOM.Artifact" {
+        feed = "octopus-server-built-in"
+        package_id = "warp-hub-sbom"
+    }
+
+    parameter "Template.Docker.Account" {
+        value = "Project.ImageAttestations.DockerAccount"
+    }
+
+    parameter "Template.Git.AuthToken" {
+        value = "#{Project.ImageAttestations.GitHubToken}"
+    }
+
+    parameter "Template.Verify.WorkerPool" {
+        value = "WorkerPools-830"
+    }
+
+    parameter "Template.Verify.ExecutionContainerFeed" {
+        value = "Feeds-1862"
+    }
+}
+
+process_template "update-warp-hub-application-manifests" {
+    name = "Update warp-hub application manifests"
+    process_template_slug = "argocd-update-application-manifests"
+    version_mask = "1.X"
+
+    package_parameter "Template.ContainerImage" {
+        feed = "docker-hub"
+        package_id = "harrisonmeister/warp-hub"
+    }
+
+    parameter "Template.WorkerPool" {
+        value = "WorkerPools-830"
+    }
+
+    parameter "Template.GitInputFilePath" {
+        value = "input-templates/warp-hub"
+    }
+
+    parameter "Template.GitPullRequestEnvironment" {
+        value = "Environments-5488"
+    }
+
+    parameter "Template.Slack.Webhook" {
+        value = "#{Project.ImageAttestations.GitHubToken}"
+    }
+}
