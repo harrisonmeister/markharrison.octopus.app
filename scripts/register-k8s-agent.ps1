@@ -47,6 +47,13 @@ function Get-Target {
         Where-Object { $_.Name -eq $Name }
 }
 
+# Fail early if a variable is missing. An empty value would be dropped from the helm
+# command line and shift the other arguments, which gives confusing helm errors.
+$required = "Project.Agent.Name","Project.Agent.Namespace","Project.Agent.HelmRelease","Project.Agent.ChartVersion",
+            "Project.Agent.Environments","Project.Demo.Aks.ClusterName","Project.Demo.Aks.ResourceGroup"
+$missing = $required | Where-Object { [string]::IsNullOrWhiteSpace($OctopusParameters[$_]) }
+if ($missing) { throw "Missing project variables: $($missing -join ', ')" }
+
 # This instance and space come from system variables, so nothing is hardcoded
 $server     = $OctopusParameters["Octopus.Web.ServerUri"].TrimEnd('/')
 $serverHost = ([uri]$server).Host
@@ -105,7 +112,10 @@ try {
     kubectl create secret docker-registry dockerhub --namespace $namespace `
         --docker-server=https://index.docker.io/v1/ --docker-username=$dhUser --docker-password=$dhPass `
         --dry-run=client -o yaml | kubectl apply -f - | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Couldn't create the dockerhub pull secret in '$namespace'." }
+    if ($LASTEXITCODE -ne 0) {
+        kubectl delete namespace $namespace --wait=false | Out-Null
+        throw "Couldn't create the dockerhub pull secret in '$namespace'."
+    }
 
     # 6. Install. Values go in a file so the token isn't on the command line.
     @{
@@ -134,7 +144,12 @@ try {
     helm install $release oci://registry-1.docker.io/octopusdeploy/kubernetes-agent `
         --version $chartVer --namespace $namespace --create-namespace `
         $rollback --timeout 10m -f $valuesFile
-    if ($LASTEXITCODE -ne 0) { throw "helm install failed." }
+    if ($LASTEXITCODE -ne 0) {
+        # This run created the namespace, so remove it. Otherwise the next run would skip the install.
+        Write-Host "Removing namespace '$namespace' after the failed install."
+        kubectl delete namespace $namespace --wait=false | Out-Null
+        throw "helm install failed."
+    }
 
     # 7. Confirm the target registered and went healthy
     $deadline = (Get-Date).AddMinutes(5)
