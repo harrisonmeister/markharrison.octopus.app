@@ -12,4 +12,25 @@ run_retention_policy {
     type = "Default"
 }
 
-process {}
+process {
+    step "remove-k8s-agent" {
+        name = "Remove k8s agent"
+
+        action {
+            action_type = "Octopus.AzurePowerShell"
+            properties = {
+                Octopus.Action.Azure.AccountId = "#{Project.Azure.Account}"
+                Octopus.Action.GitRepository.Source = "Project"
+                Octopus.Action.Script.ScriptFileName = "scripts/remove-k8s-agent.ps1"
+                Octopus.Action.Script.ScriptSource = "GitRepository"
+            }
+            worker_pool = "hosted-ubuntu"
+            worker_pool_variable = ""
+
+            container {
+                feed = "docker-hub"
+                image = "octopusdeploy/worker-tools:6.6.8-ubuntu.24.04"
+            }
+        }
+    }
+}
