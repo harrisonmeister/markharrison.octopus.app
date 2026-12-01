@@ -1,0 +1,53 @@
+name = "Enable Demo VMs"
+default_guided_failure_mode = "EnvironmentDefault"
+description = "Re-enables this instance's targets for the shared demo VMs and health checks them. The inverse of Disable Demo VMs, for when the targets were disabled but the VMs are still up. After a rebuild, run Register Demo VMs instead."
+environment_scope = "Specified"
+environments = ["sync"]
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 5
+    type = "Count"
+}
+
+process {
+    step "enable-demo-vms" {
+        name = "Enable demo VMs"
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.GitRepository.Source = "Project"
+                Octopus.Action.Script.ScriptFileName = "scripts/enable-demo-vms.ps1"
+                Octopus.Action.Script.ScriptSource = "GitRepository"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "notify-on-failure" {
+        condition = "Failure"
+        name = "Notify on failure"
+
+        action {
+            action_type = "Octopus.Email"
+            properties = {
+                Octopus.Action.Email.Body = <<-EOT
+                    Enabling the shared demo VM targets failed.
+                    
+                    Runbook: #{Octopus.Runbook.Name}
+                    Space:   #{Octopus.Space.Name}
+                    Task:    #{Octopus.Web.ServerUri}/app#/#{Octopus.Space.Id}/tasks/#{Octopus.Task.Id}
+                    
+                    Error:
+                    #{Octopus.Deployment.Error}
+                    EOT
+                Octopus.Action.Email.Subject = "Enabling demo VM targets failed (#{Octopus.Environment.Name})"
+                Octopus.Action.Email.To = "mark.harrison@octopus.com"
+            }
+        }
+    }
+}
