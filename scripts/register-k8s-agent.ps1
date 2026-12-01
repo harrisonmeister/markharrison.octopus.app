@@ -91,6 +91,8 @@ try {
         if ($namespaceExists) { $found += "namespace '$namespace'" }
         if ($releaseExists)   { $found += "Helm release '$release'" }
         Write-Warning "Skipped agent install: $($found -join ' and ') already in the demo cluster. Remove them if the agent needs reinstalling."
+        # helm status / kubectl get left a non-zero exit code; reset it so the step passes with a warning
+        $global:LASTEXITCODE = 0
         return
     }
 
@@ -162,6 +164,7 @@ try {
 
     if (-not $target) { throw "Helm install finished but '$agentName' didn't register within 5 minutes." }
     Write-Highlight "Agent '$agentName' registered in $spaceName ($($target.HealthStatus))."
+    $global:LASTEXITCODE = 0
 }
 finally {
     Remove-Item $valuesFile, $kubeconfig -ErrorAction SilentlyContinue
