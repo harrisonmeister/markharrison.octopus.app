@@ -82,6 +82,14 @@ function Invoke-HealthCheck {
     } until ($t.IsCompleted)
 }
 
+# Optional variables: fall back to the default when the variable is missing OR set to an empty value
+# (?? only catches missing ones, and an empty Linux instance name breaks the Tentacle command line)
+function Get-OptionalValue([string]$Name, [string]$Default) {
+    $v = $OctopusParameters[$Name]
+    if ([string]::IsNullOrWhiteSpace($v)) { return $Default }
+    return $v.Trim()
+}
+
 $healthyStates = @("Healthy", "HasWarnings")
 
 $required = "Project.Demo.ServerUrl","Project.Demo.SpaceName","Project.Octopus.Thumbprint","Project.Vm.Environments"
@@ -107,9 +115,9 @@ foreach ($entry in Split-List $OctopusParameters["Project.Vm.Environments"]) {
 $vmNames = @($vmEnvMap.Keys)
 
 $extraTags     = Split-List $OctopusParameters["Project.Vm.ExtraTags"]
-$resourceGroup = $OctopusParameters["Project.Vm.ResourceGroup"] ?? $OctopusParameters["Project.Demo.Aks.ResourceGroup"]
-$linuxInstance = $OctopusParameters["Project.Vm.LinuxTentacleInstance"] ?? "Tentacle"
-$throttle      = [int]($OctopusParameters["Project.Vm.Parallelism"] ?? "6")
+$resourceGroup = Get-OptionalValue "Project.Vm.ResourceGroup" (Get-OptionalValue "Project.Demo.Aks.ResourceGroup" "")
+$linuxInstance = Get-OptionalValue "Project.Vm.LinuxTentacleInstance" "Tentacle"
+$throttle      = [int](Get-OptionalValue "Project.Vm.Parallelism" "6")
 if ([string]::IsNullOrWhiteSpace($resourceGroup)) { throw "Set Project.Vm.ResourceGroup (or Project.Demo.Aks.ResourceGroup)." }
 if ($thumbprint -notmatch '^[0-9A-Fa-f]{40}$') { throw "Project.Octopus.Thumbprint doesn't look like a 40-character thumbprint." }
 
