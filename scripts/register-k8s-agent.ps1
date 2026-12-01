@@ -107,8 +107,12 @@ try {
     $dhUser = $OctopusParameters["Project.DockerHub.Account.Username"]
     $dhPass = $OctopusParameters["Project.DockerHub.Account.Password"]
     if ([string]::IsNullOrWhiteSpace($dhUser) -or [string]::IsNullOrWhiteSpace($dhPass)) { throw "Project.DockerHub.Account isn't set, or isn't a username/password account variable." }
-    $dhPass | helm registry login registry-1.docker.io --username $dhUser --password-stdin
-    if ($LASTEXITCODE -ne 0) { throw "helm registry login to Docker Hub failed." }
+    # helm and kubectl write progress ("Login Succeeded", "Pulled:", API warnings) to stderr, which
+    # Octopus flags as a warning. Merge it into the normal log and judge success by exit code instead.
+    $out = $dhPass | helm registry login registry-1.docker.io --username $dhUser --password-stdin 2>&1
+    $code = $LASTEXITCODE
+    $out | ForEach-Object { Write-Host "$_" }
+    if ($code -ne 0) { throw "helm registry login to Docker Hub failed." }
 
     kubectl create namespace $namespace --dry-run=client -o yaml | kubectl apply -f - | Out-Null
     kubectl create secret docker-registry dockerhub --namespace $namespace `
@@ -143,10 +147,12 @@ try {
     $rollback  = if ($helmMajor -ge 4) { "--rollback-on-failure" } else { "--atomic" }
 
     Write-Host "Installing agent '$agentName' into namespace '$namespace' (Helm $helmMajor)."
-    helm install $release oci://registry-1.docker.io/octopusdeploy/kubernetes-agent `
+    $out = helm install $release oci://registry-1.docker.io/octopusdeploy/kubernetes-agent `
         --version $chartVer --namespace $namespace --create-namespace `
-        $rollback --timeout 10m -f $valuesFile
-    if ($LASTEXITCODE -ne 0) {
+        $rollback --timeout 10m -f $valuesFile 2>&1
+    $code = $LASTEXITCODE
+    $out | ForEach-Object { Write-Host "$_" }
+    if ($code -ne 0) {
         # This run created the namespace, so remove it. Otherwise the next run would skip the install.
         Write-Host "Removing namespace '$namespace' after the failed install."
         kubectl delete namespace $namespace --wait=false | Out-Null
