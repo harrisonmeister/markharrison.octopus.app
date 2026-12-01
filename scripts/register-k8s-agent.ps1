@@ -63,7 +63,7 @@ $tags      = @($OctopusParameters["Project.Agent.Tags"] -split ',' | ForEach-Obj
 # 1. Cluster credentials. Swap this block if the demo cluster is reached another way.
 $kubeconfig = Join-Path ([IO.Path]::GetTempPath()) "kubeconfig-$([guid]::NewGuid())"
 az aks get-credentials --resource-group $OctopusParameters["Project.Demo.Aks.ResourceGroup"] `
-    --name $OctopusParameters["Project.Demo.Aks.ClusterName"] --file $kubeconfig --overwrite-existing | Out-Null
+    --name $OctopusParameters["Project.Demo.Aks.ClusterName"] --file $kubeconfig --overwrite-existing --only-show-errors | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Couldn't get credentials for the demo AKS cluster." }
 $env:KUBECONFIG = $kubeconfig
 
