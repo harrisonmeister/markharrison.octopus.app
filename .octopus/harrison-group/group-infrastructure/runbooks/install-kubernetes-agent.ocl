@@ -1,6 +1,6 @@
 name = "Install K8s Agent on Shared Cluster"
 default_guided_failure_mode = "EnvironmentDefault"
-description = ""
+description = "Installs this instance's Kubernetes agent on the shared demo AKS cluster after demo's Sunday rebuild. Checks the cluster is healthy in demo first, skips with a warning if the agent is already installed, and emails on failure. Runs every Monday at 07:00 UTC."
 environment_scope = "Specified"
 environments = ["sync"]
 

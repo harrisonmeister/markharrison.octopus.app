@@ -2,7 +2,7 @@ name = "Remove k8s agent on Shared Cluster"
 cancel_queued_tasks = true
 cancel_running_tasks = true
 default_guided_failure_mode = "EnvironmentDefault"
-description = ""
+description = "Removes this instance's Kubernetes agent from the shared demo AKS cluster: the Helm release, its namespace and the target in this space. Each is only removed if it exists. Runs on Fridays before demo tears the cluster down."
 environment_scope = "Specified"
 environments = ["sync"]
 
