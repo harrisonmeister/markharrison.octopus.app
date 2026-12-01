@@ -69,3 +69,7 @@ variable "Project.markharrison.OIDC.Account" {
 variable "Project.Demo.SpaceName" {
     value "Administration" {}
 }
+
+variable "Project.Agent.ChartVersion" {
+    value "3.*.*" {}
+}
