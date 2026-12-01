@@ -9,8 +9,7 @@
 #    (az vm run-command), running the VMs in parallel.
 # 4. Creates or updates each target here, using the VM's Azure DNS name. An existing target with
 #    the same name is updated in place, so it keeps its ID, policy, tenants and history.
-# 5. Health checks every target, retrying slow ones with a back-off. If any VM failed along the
-#    way, the step fails at the end.
+# 5. Health checks every target. If any VM failed along the way, the step fails at the end.
 #
 # Running it again is safe: VMs that are already set up only get their target details refreshed.
 #
@@ -288,31 +287,15 @@ foreach ($r in ($vmResults | Sort-Object { [array]::IndexOf($vmNames, $_.Vm) }))
     $registered += $saved
 }
 
-# 5. Health check every target. A Tentacle can take a while to come back after its restart
-#    (the Linux one especially), so retry the ones that aren't healthy yet with a back-off.
+# 5. Health check every target once
 if ($registered.Count -gt 0) {
-    $pending = @($registered)
-    $delays  = @(15, 30, 60, 120)   # seconds to wait before each retry, about 4 minutes in total
-
-    for ($attempt = 0; $attempt -le $delays.Count -and $pending.Count -gt 0; $attempt++) {
-        if ($attempt -gt 0) {
-            $wait = $delays[$attempt - 1]
-            Write-Host "$($pending.Count) target(s) not healthy yet: $($pending.Name -join ', '). Retrying in $wait seconds (retry $attempt of $($delays.Count))."
-            Start-Sleep -Seconds $wait
+    Invoke-HealthCheck -MachineIds @($registered.Id)
+    foreach ($m in $registered) {
+        $now = Invoke-RestMethod -Uri "$server/api/$spaceId/machines/$($m.Id)" -Headers $headers
+        Write-Host "$($now.Name): $($now.HealthStatus)"
+        if ($healthyStates -notcontains $now.HealthStatus) {
+            $problems += "$($now.Name) is $($now.HealthStatus) here"
         }
-        Invoke-HealthCheck -MachineIds @($pending.Id)
-
-        $stillPending = @()
-        foreach ($m in $pending) {
-            $now = Invoke-RestMethod -Uri "$server/api/$spaceId/machines/$($m.Id)" -Headers $headers
-            Write-Host "$($now.Name): $($now.HealthStatus)"
-            if ($healthyStates -notcontains $now.HealthStatus) { $stillPending += $now }
-        }
-        $pending = $stillPending
-    }
-
-    foreach ($m in $pending) {
-        $problems += "$($m.Name) is still $($m.HealthStatus) here after $($delays.Count) retries (check port 10933 in webserver-nsg)"
     }
 }
 
