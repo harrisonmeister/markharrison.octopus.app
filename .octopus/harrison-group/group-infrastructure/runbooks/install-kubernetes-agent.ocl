@@ -15,9 +15,9 @@ run_retention_policy {
 
 process {
     step "check-shared-demo-cluster" {
-        name = "Check shared demo cluster"
+        name = "Check shared demo k8s cluster"
 
-        action {
+        action "check-shared-demo-k8s-cluster" {
             action_type = "Octopus.Script"
             properties = {
                 Octopus.Action.GitRepository.Source = "Project"
@@ -25,6 +25,22 @@ process {
                 Octopus.Action.Script.ScriptSource = "GitRepository"
             }
             worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "register-k8s-agent" {
+        name = "Register k8s agent"
+
+        action {
+            action_type = "Octopus.AzurePowerShell"
+            properties = {
+                Octopus.Action.Azure.AccountId = "#{Project.Azure.Account}"
+                Octopus.Action.GitRepository.Source = "Project"
+                Octopus.Action.Script.ScriptFileName = "scripts/register-k8s.agent.ps1"
+                Octopus.Action.Script.ScriptSource = "GitRepository"
+            }
+            worker_pool = "hosted-ubuntu"
+            worker_pool_variable = ""
         }
     }
 }
