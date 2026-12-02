@@ -18,6 +18,10 @@ variable "Project.Agent.Tags" {
     value "demo-k8s-cluster" {}
 }
 
+variable "Project.Agent.Tenants" {
+    value "Curious Computers Inc,Funance Tech,Getafe Hive,Gugulethu retail,Harrisonz Solutions,Mitchells Plain,OD Pty Ltd,Retail IT,Solded Software,Thembokwezi retail,Valencia Logistics,Wynberg retail,Zaragoza Logistics" {}
+}
+
 variable "Project.Azure.Account" {
     type = "AzureAccount"
 
