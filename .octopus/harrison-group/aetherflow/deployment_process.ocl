@@ -1,0 +1,18 @@
+process_template "update-aetherflow-kustomize-image-tag" {
+    name = "Update aetherflow kustomize image tag"
+    process_template_slug = "argocd-update-image-tags"
+    version_mask = "1.X"
+
+    package_parameter "Template.UpdateImageTag.Container" {
+        feed = "docker-hub"
+        package_id = "nginx"
+    }
+
+    parameter "Template.Slack.Webhook" {
+        value = "#{Project.Slack.Webhook}"
+    }
+
+    parameter "Template.WorkerPool" {
+        value = "WorkerPools-830"
+    }
+}
