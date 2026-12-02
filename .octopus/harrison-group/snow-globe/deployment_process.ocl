@@ -22,7 +22,7 @@ step "calculate-deployment-mode" {
 
     action {
         properties = {
-            Octopus.Action.Template.Id = "ActionTemplates-3268"
+            Octopus.Action.Template.Id = "ActionTemplates-1977"
             Octopus.Action.Template.Version = "1"
         }
         worker_pool = "hosted-ubuntu"
@@ -128,7 +128,7 @@ step "rollback-to-previous-version" {
             DeployOctopusRelease.Project = "#{Octopus.Project.Name}"
             DeployOctopusRelease.ReleaseNumber = "#{Octopus.Release.CurrentForEnvironment.Number}"
             DeployOctopusRelease.ServiceAccount = "Global.Octopus.OIDC.Account"
-            Octopus.Action.Template.Id = "ActionTemplates-3267"
+            Octopus.Action.Template.Id = "ActionTemplates-1979"
             Octopus.Action.Template.Version = "10"
         }
         worker_pool = "hosted-ubuntu"
