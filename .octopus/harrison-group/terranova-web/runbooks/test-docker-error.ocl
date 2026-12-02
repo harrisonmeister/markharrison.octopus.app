@@ -1,0 +1,44 @@
+name = "Test docker error"
+default_guided_failure_mode = "EnvironmentDefault"
+description = ""
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    type = "Default"
+}
+
+process {
+    step "docker-login-via-stdin" {
+        name = "docker login via stdin"
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    $dockerUser = $OctopusParameters["Project.ImageAttestations.DockerAccount.Username"]
+                    #$dockerPassword = $OctopusParameters["Project.ImageAttestations.DockerAccount.Password"]
+                    $dockerPassword = "blah"
+                    $dockerPassword | docker login --username $dockerUser --password-stdin 2> $null
+                    
+                    if ($LASTEXITCODE -ne 0) {
+                        # If the exit code is non-zero, it indicates a fatal failure (invalid password)
+                        Write-Error "Docker login failed for user '$dockerUser'. Check the logs for authentication error details."
+                        exit 1 # Explicitly fail the script step
+                    }
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopuslabs/github-workertools"
+            }
+        }
+    }
+}
