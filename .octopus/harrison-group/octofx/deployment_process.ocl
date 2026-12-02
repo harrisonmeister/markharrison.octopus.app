@@ -34,7 +34,7 @@ step "deploy-database-changes" {
             Octopus.Action.Script.ScriptFileName = "Deploy.ps1"
             Octopus.Action.Script.ScriptSource = "Package"
         }
-        worker_pool_variable = "OctoFX.WorkerPool"
+        worker_pool = "hosted-windows"
 
         packages {
             acquisition_location = "Server"
