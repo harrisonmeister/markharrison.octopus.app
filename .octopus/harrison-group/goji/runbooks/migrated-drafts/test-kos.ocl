@@ -1,0 +1,77 @@
+name = "Switch Network traffic from Active to Passive site"
+default_guided_failure_mode = "EnvironmentDefault"
+description = ""
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 3
+    type = "Count"
+}
+
+process {
+    step "create-goji-service" {
+        name = "Configure Load balancer"
+        properties = {
+            Octopus.Action.TargetRoles = "demo-k8s-cluster"
+        }
+
+        action "configure-load-balancer" {
+            action_type = "Octopus.KubernetesDeployRawYaml"
+            properties = {
+                Octopus.Action.Kubernetes.DeploymentTimeout = "180"
+                Octopus.Action.Kubernetes.ResourceStatusCheck = "True"
+                Octopus.Action.Kubernetes.ServerSideApply.Enabled = "True"
+                Octopus.Action.Kubernetes.ServerSideApply.ForceConflicts = "True"
+                Octopus.Action.KubernetesContainers.CustomResourceYaml = <<-EOT
+                    apiVersion: v1
+                    kind: Service
+                    metadata:
+                      name: '#{Goji.WebApp.ServiceName}'
+                      namespace: '#{Goji.Cluster.Namespace}'
+                    spec:
+                      type: LoadBalancer
+                      ports:
+                        - name: http
+                          port: 80
+                          targetPort: #{Goji.WebApp.HttpPort}
+                          protocol: TCP
+                        - name: https
+                          port: 443
+                          targetPort: #{Goji.WebApp.HttpsPort}
+                          protocol: TCP
+                      selector:
+                        component: g-web
+                        type: main
+                    
+                    EOT
+                Octopus.Action.KubernetesContainers.CustomResourceYamlFileName = "loadbalancer.yaml"
+                Octopus.Action.KubernetesContainers.DeploymentWait = "NoWait"
+                Octopus.Action.KubernetesContainers.Namespace = "#{Goji.Cluster.Namespace}"
+                Octopus.Action.Package.DownloadOnTentacle = "False"
+                Octopus.Action.Package.FeedId = "octopus-server-built-in"
+                Octopus.Action.Package.JsonConfigurationVariablesTargets = "**/*.{yml,yaml}"
+                Octopus.Action.Package.PackageId = "goji-app"
+                Octopus.Action.Script.ScriptSource = "Package"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool_variable = "Goji.WorkerPool"
+
+            container {
+                feed = "docker-hub"
+                image = "octopuslabs/k8s-workertools:1.31.1"
+            }
+
+            packages {
+                acquisition_location = "Server"
+                feed = "octopus-server-built-in"
+                package_id = "goji-app"
+                properties = {
+                    SelectionMode = "immediate"
+                }
+            }
+        }
+    }
+}
