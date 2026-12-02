@@ -14,6 +14,12 @@
 #   Project.Agent.ChartVersion      3.*.*
 #   Project.Agent.Environments      development,test,staging,production,security,dr
 #   Project.Agent.Tags              demo-k8s-cluster
+#   Project.Agent.Tenants           Optional, tenants to connect the target to, comma-separated (names)
+#   Project.Agent.TenantTags        Optional, tenant tags to connect the target to, comma-separated
+#                                   (canonical "Tag Set/Tag" form)
+#   Project.Agent.TenantedDeploymentParticipation
+#                                   Optional: Untenanted, TenantedOrUntenanted or Tenanted. Defaults to
+#                                   TenantedOrUntenanted when tenants or tenant tags are set, else Untenanted
 #   Project.DockerHub.Account       Username/password account variable for Docker Hub (chart and image pulls).
 #                           Use a read-only personal access token as the password.
 
@@ -66,6 +72,15 @@ $release   = $OctopusParameters["Project.Agent.HelmRelease"]
 $chartVer  = $OctopusParameters["Project.Agent.ChartVersion"]
 $envs      = @($OctopusParameters["Project.Agent.Environments"] -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $tags      = @($OctopusParameters["Project.Agent.Tags"] -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$tenants   = @(($OctopusParameters["Project.Agent.Tenants"] ?? "") -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$tenantTags = @(($OctopusParameters["Project.Agent.TenantTags"] ?? "") -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$participation = $OctopusParameters["Project.Agent.TenantedDeploymentParticipation"]
+if ([string]::IsNullOrWhiteSpace($participation)) {
+    $participation = if ($tenants.Count -gt 0 -or $tenantTags.Count -gt 0) { "TenantedOrUntenanted" } else { "Untenanted" }
+}
+if (@("Untenanted", "TenantedOrUntenanted", "Tenanted") -notcontains $participation) {
+    throw "Project.Agent.TenantedDeploymentParticipation must be Untenanted, TenantedOrUntenanted or Tenanted (got '$participation')."
+}
 
 # 1. Cluster credentials. Swap this block if the demo cluster is reached another way.
 $kubeconfig = Join-Path ([IO.Path]::GetTempPath()) "kubeconfig-$([guid]::NewGuid())"
@@ -132,7 +147,16 @@ try {
             serverCommsAddresses = @("https://polling.$serverHost/")
             bearerToken          = $token
             name                 = $agentName
-            deploymentTarget     = @{ enabled = $true; initial = @{ environments = $envs; tags = $tags } }
+            deploymentTarget     = @{
+                enabled = $true
+                initial = @{
+                    environments                    = $envs
+                    tags                            = $tags
+                    tenants                         = $tenants
+                    tenantTags                      = $tenantTags
+                    tenantedDeploymentParticipation = $participation
+                }
+            }
         }
         kubernetesMonitor = @{
             enabled      = $true
