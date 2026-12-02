@@ -1,0 +1,113 @@
+name = "Delete namespace resources"
+default_guided_failure_mode = "EnvironmentDefault"
+description = ""
+environment_scope = "FromProjectLifecycles"
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 5
+    type = "Count"
+}
+
+process {
+    step "run-a-kubectl-script" {
+        name = "Delete namespace if exists"
+        properties = {
+            Octopus.Action.TargetRoles = "demo-k8s-cluster"
+        }
+
+        action "delete-namespace-if-exists" {
+            action_type = "Octopus.KubernetesRunScript"
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    # Set variables
+                    $clusterNamespace = "#{Project.Namespace.Name}"
+                    
+                    # Get existing namespaces
+                    Write-Host "Retrieving namespaces ..."
+                    
+                    # Use try-catch to handle potential errors with kubectl
+                    try {
+                        # Run the kubectl command and capture its output
+                        $kubectlOutput = kubectl get namespaces -o JSON
+                    
+                        # Check the exit code of the last command (kubectl)
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Failed to retrieve namespaces. Please check your kubectl configuration and cluster access."
+                        }
+                    
+                        $namespaces = $kubectlOutput | ConvertFrom-Json
+                    
+                        # Check to see if namespace exists
+                        if ($null -ne ($namespaces.items | Where-Object { $_.metadata.name -eq $clusterNamespace }))
+                        {
+                            Write-Host "Namespace '$clusterNamespace' exists, initiating cleanup and deletion ..."
+                    
+                            # Attempt to patch the service and remove the finalizer.
+                            # We don't check for failure here, as we want to attempt the next steps regardless.
+                            #try {
+                            #    kubectl patch svc web-loadbalancer -n $clusterNamespace --type='json' -p='[{"op": "remove", "path":"/metadata/finalizers"}]'
+                            #    if ($LASTEXITCODE -ne 0) {
+                            #        Write-Host "Could not remove finalizer from 'web-loadbalancer' service. It may not exist or the finalizer is already gone. Continuing with deletion..."
+                            #    }
+                            #    else {
+                            #        Write-Host "Finalizer successfully removed from 'web-loadbalancer' service."
+                            #    }
+                            #}
+                            #catch {
+                            #    Write-Host "An unexpected error occurred while patching the service. Continuing with deletion..."
+                            #}
+                    
+                            # Attempt to delete the service.
+                            try {
+                                kubectl delete service web-loadbalancer -n $clusterNamespace
+                                if ($LASTEXITCODE -ne 0) {
+                                    Write-Host "Could not delete 'web-loadbalancer' service. It may not exist or is already gone. Continuing with deletion..."
+                                }
+                                else {
+                                    Write-Host "Service 'web-loadbalancer' successfully deleted."
+                                }
+                            }
+                            catch {
+                                Write-Host "An unexpected error occurred while deleting the service. Continuing with deletion..."
+                            }
+                    
+                            # Attempt to delete the namespace.
+                            # The namespace should now be able to terminate gracefully.
+                            try {
+                                kubectl delete namespace $clusterNamespace
+                                if ($LASTEXITCODE -ne 0) {
+                                    Write-Host "Failed to delete namespace '$clusterNamespace'. It may have already been deleted."
+                                }
+                                else {
+                                    Write-Host "Namespace '$clusterNamespace' has been initiated for deletion."
+                                }
+                            }
+                            catch {
+                                Write-Host "An unexpected error occurred while deleting the namespace. It may have already been deleted."
+                            }
+                        }
+                        else
+                        {
+                            Write-Host "Namespace '$clusterNamespace' does not exist, nothing to delete."
+                        }
+                    }
+                    catch {
+                        # This block catches any error from the kubectl get command,
+                        # such as the cluster not being accessible.
+                        Write-Host "An error occurred while retrieving namespaces. Please check your kubectl configuration."
+                        Write-Host $_
+                    }
+                    
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+            }
+            worker_pool = "hosted-windows"
+            worker_pool_variable = ""
+        }
+    }
+}

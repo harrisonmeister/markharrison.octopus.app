@@ -1,0 +1,41 @@
+name = "📄 List Namespaces"
+default_guided_failure_mode = "EnvironmentDefault"
+description = "Get all namespaces on the cluster."
+multi_tenancy_mode = "TenantedOrUntenanted"
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 3
+    type = "Count"
+}
+
+process {
+    step "get-namespaces" {
+        name = "Get namespaces"
+        properties = {
+            Octopus.Action.TargetRoles = "kustomize"
+        }
+
+        action {
+            action_type = "Octopus.KubernetesRunScript"
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    # List the namespaces
+                    kubectl get namespaces
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopusdeploy/worker-tools:ubuntu.22.04"
+            }
+        }
+    }
+}
