@@ -16,7 +16,7 @@ process {
     step "get-all-resources" {
         name = "Get all resources"
         properties = {
-            Octopus.Action.TargetRoles = "kustomize"
+            Octopus.Action.TargetRoles = "demo-k8s-cluster"
         }
 
         action {

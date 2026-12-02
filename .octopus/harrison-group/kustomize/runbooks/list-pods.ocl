@@ -16,7 +16,7 @@ process {
     step "get-pods" {
         name = "Get Pods"
         properties = {
-            Octopus.Action.TargetRoles = "kustomize"
+            Octopus.Action.TargetRoles = "demo-k8s-cluster"
         }
 
         action {

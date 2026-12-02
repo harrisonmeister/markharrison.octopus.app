@@ -16,7 +16,7 @@ process {
     step "get-namespaces" {
         name = "Get namespaces"
         properties = {
-            Octopus.Action.TargetRoles = "kustomize"
+            Octopus.Action.TargetRoles = "demo-k8s-cluster"
         }
 
         action {

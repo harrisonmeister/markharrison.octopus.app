@@ -16,7 +16,7 @@ process {
     step "display-resource-logs" {
         name = "Display resource logs"
         properties = {
-            Octopus.Action.TargetRoles = "kustomize"
+            Octopus.Action.TargetRoles = "demo-k8s-cluster"
         }
 
         action {
