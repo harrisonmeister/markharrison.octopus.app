@@ -1,0 +1,134 @@
+variable "Project.Azure.WorkerPool" {
+    type = "WorkerPool"
+
+    value "hosted-ubuntu" {}
+}
+
+variable "Project.Notification.SlackChannel" {
+    value "spring-crm-demo" {}
+}
+
+variable "Project.Notification.TaskLink" {
+    value "#{Octopus.Web.ServerUri}/app#/#{Octopus.Space.Id}/tasks/#{Octopus.Task.Id}" {}
+}
+
+variable "Project.MySql.Server.Name" {
+    value "#{Project.MySql.Server}.mysql.database.azure.com" {}
+}
+
+variable "Project.WebSphere.Server.Name" {
+    value "spring-crm" {}
+}
+
+variable "Project.Installation.Directory" {
+    value "C:\\ProgramData\\chocolatey\\lib\\was-liberty-java-ee8-web-profile\\wlp\\usr\\servers\\#{Project.WebSphere.Server.Name}\\dropins" {}
+}
+
+variable "Project.Notification.DeploymentStartedTitle" {
+    value {
+        value = <<-EOT
+                :sleuth_or_spy: #{Octopus.Project.Name} `#{Octopus.Release.Number}` to `#{Octopus.Environment.Name}` for `#{Octopus.Deployment.Tenant.Name}`  has started.
+                
+                #{Project.Notification.TaskLink}
+                EOT
+    }
+}
+
+variable "Project.Notification.DeploymentCompletedTitle" {
+    value {
+        value = <<-EOT
+                :sleuth_or_spy: #{Octopus.Project.Name} `#{Octopus.Release.Number}` to `#{Octopus.Environment.Name}` for `#{Octopus.Deployment.Tenant.Name}`  has finished running.
+                
+                #{Project.Notification.TaskLink}
+                EOT
+    }
+}
+
+variable "Project.MySql.Admin.UserName" {
+    value "OctoAdmin" {}
+}
+
+variable "Project.Database.ConnectionString" {
+    value "jdbc:mysql://#{Project.MySql.Server.Name}:3306/#{Project.MySql.Database.Name}?useSSL=true&serverTimezone=UTC&verifyServerCertificate=false&enabledTLSProtocols=TLSv1.2" {}
+}
+
+variable "//*:property[@name='url']/@value" {
+    value "#{Project.Database.ConnectionString}" {}
+}
+
+variable "OctopusPrintEvaluatedVariables" {
+    value "False" {}
+}
+
+variable "Project.WebApp.HttpsPort" {
+    value "9081" {}
+}
+
+variable "Project.WebApp.HttpPort" {
+    value "9080" {}
+}
+
+variable "Project.Cluster.Namespace" {
+    value "#{Project.CleanedSpaceName}-#{Project.CleanedEnvironmentName}" {}
+}
+
+variable "Project.CleanedSpaceName" {
+    value "#{Octopus.Space.Name | Replace \"[^a-zA-Z]+\" \"-\" | ToLower}" {}
+}
+
+variable "Project.CleanedEnvironmentName" {
+    value "#{Octopus.Environment.Name | Replace \"[^a-zA-Z]+\" \"-\" | ToLower}" {}
+}
+
+variable "Project.MySql.Database.Name" {
+    value "springcrm_dev_#{Tenant.Name}" {
+        environment = ["development"]
+    }
+
+    value "springcrm_test_#{Tenant.Name}" {
+        description = ""
+        environment = ["test"]
+    }
+
+    value "springcrm_prod_#{Tenant.Name}" {
+        description = ""
+        environment = ["production"]
+    }
+}
+
+variable "Project.Installation.DNS" {
+    value "http://#{Octopus.Machine.Name}.#{Infra.Azure.ResourceGroupLocation}.cloudapp.azure.com:9080/springcrm_#{Global.Environment.Abbr}_#{Octopus.Deployment.Tenant.Name | Replace \" \" \"_\" | Replace \"-\" \"\"}" {}
+}
+
+variable "Tenant.Name" {
+    value "#{Octopus.Deployment.Tenant.Name | Replace \" \" \"_\" | Replace \"-\" \"\" | ToLower}" {}
+}
+
+variable "Application.Web.Portal.URL" {
+    value "http://websphere-d.westeurope.cloudapp.azure.com:9080/springcrm_d_#{Tenant.Name}" {
+        environment = ["development"]
+    }
+
+    value "http://websphere-t.westeurope.cloudapp.azure.com:9080/springcrm_t_#{Tenant.Name}" {
+        environment = ["test"]
+    }
+
+    value "http://websphere-p.westeurope.cloudapp.azure.com:9080/springcrm_p_#{Tenant.Name}" {
+        description = ""
+        environment = ["production"]
+    }
+}
+
+variable "Project.LB.ServiceName" {
+    value "springcrm-#{Octopus.Deployment.Tenant.Name | Replace \" \" \"-\" | Replace \"-\" \"\" | ToLower}-lb" {}
+}
+
+variable "Project.Azure.Account" {
+    type = "AzureAccount"
+
+    value "octopus-demos-and-support" {}
+}
+
+variable "Project.MySql.Server" {
+    value "markh-octopus-demo" {}
+}
