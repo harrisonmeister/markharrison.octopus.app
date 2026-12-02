@@ -1,0 +1,3 @@
+variable "Project.Slack.Webhook" {
+    value "#{Notification.Slack.Webhook}" {}
+}
