@@ -1,9 +1,3 @@
-variable "OctoFX.Azure.Account" {
-    type = "AzureAccount"
-
-    value "octofx-azure-subscription" {}
-}
-
 variable "OctoFX.Database.Admin.User" {
     value "octoadmin" {}
 }
@@ -66,4 +60,10 @@ variable "OctopusPrintEvaluatedVariables" {
 
 variable "OctopusPrintVariables" {
     value "False" {}
+}
+
+variable "OctoFX.Azure.Account" {
+    type = "AzureAccount"
+
+    value "octopus-demos-and-support" {}
 }
