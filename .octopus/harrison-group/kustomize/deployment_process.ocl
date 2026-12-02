@@ -65,7 +65,7 @@ step "kustomize" {
             Octopus.Action.GitRepository.Source = "External"
             Octopus.Action.Kubernetes.DeploymentTimeout = "360"
             Octopus.Action.Kubernetes.Kustomize.OverlayPath = "kustomize/octopetshop/overlays/#{Octopus.Environment.Name}"
-            Octopus.Action.Kubernetes.ResourceStatusCheck = "False"
+            Octopus.Action.Kubernetes.ResourceStatusCheck = "True"
             Octopus.Action.Kubernetes.ServerSideApply.Enabled = "True"
             Octopus.Action.Kubernetes.ServerSideApply.ForceConflicts = "False"
             Octopus.Action.Kubernetes.WaitForJobs = "False"
