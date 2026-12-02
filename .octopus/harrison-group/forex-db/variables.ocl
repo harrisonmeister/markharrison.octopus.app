@@ -1,5 +1,0 @@
-variable "Service.Name" {
-    value "ForEx-Svc" {
-        process = ["deployment-process"]
-    }
-}
