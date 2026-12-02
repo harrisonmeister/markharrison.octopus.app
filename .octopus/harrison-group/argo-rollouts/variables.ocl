@@ -1,0 +1,11 @@
+variable "OctopusPrintVariables" {
+    value "False" {}
+}
+
+variable "Project.Namespace" {
+    value "argo-rollouts-#{Octopus.Environment.Name | ToLower}" {}
+}
+
+variable "Project.Rollout.Name" {
+    value "luminar-app-rollout" {}
+}

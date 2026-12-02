@@ -1,0 +1,187 @@
+step "create-namespace-if-not-exists" {
+    name = "Create namespace if not exists"
+    properties = {
+        Octopus.Action.TargetRoles = "argo-rollouts"
+    }
+
+    action {
+        action_type = "Octopus.KubernetesRunScript"
+        properties = {
+            Octopus.Action.Script.ScriptBody = <<-EOT
+                # Set varaibles
+                $clusterNamespace = $OctopusParameters['Project.Namespace']
+                
+                # Get existing namespaces
+                Write-Host "Retrieving namespaces ..."
+                $namespaces = (kubectl get namespaces -o JSON | ConvertFrom-Json)
+                
+                # Check to see if namespace exists
+                if ($null -eq ($namespaces.Items | Where-Object {$_.metadata.name -eq $clusterNamespace}))
+                {
+                	# Create the namespace
+                    Write-Host "Namespace $clusetrNamespace doesn't exist, creating ..."
+                    kubectl create namespace $clusterNamespace
+                }
+                else
+                {
+                	Write-Host "Namespace $clusterNamespace already exists, moving on ..."
+                }
+                EOT
+            Octopus.Action.Script.ScriptSource = "Inline"
+            Octopus.Action.Script.Syntax = "PowerShell"
+            OctopusUseBundledTooling = "False"
+        }
+        worker_pool = "hosted-ubuntu"
+    }
+}
+
+step "create-argo-rollout" {
+    name = "Create Argo rollout"
+    properties = {
+        Octopus.Action.TargetRoles = "argo-rollouts"
+    }
+
+    action {
+        action_type = "Octopus.KubernetesDeployRawYaml"
+        properties = {
+            Octopus.Action.GitRepository.Source = "External"
+            Octopus.Action.Kubernetes.DeploymentTimeout = "180"
+            Octopus.Action.Kubernetes.ResourceStatusCheck = "True"
+            Octopus.Action.Kubernetes.ServerSideApply.Enabled = "True"
+            Octopus.Action.Kubernetes.ServerSideApply.ForceConflicts = "True"
+            Octopus.Action.KubernetesContainers.CustomResourceYamlFileName = "argocd-apps/luminar/luminar-app-rollout.yaml"
+            Octopus.Action.KubernetesContainers.Namespace = "#{Project.Namespace}"
+            Octopus.Action.Script.ScriptSource = "GitRepository"
+            OctopusUseBundledTooling = "False"
+        }
+        worker_pool = "hosted-ubuntu"
+
+        container {
+            feed = "docker-hub"
+            image = "octopusdeploy/worker-tools:ubuntu.22.04"
+        }
+
+        git_dependencies {
+            default_branch = "main"
+            file_path_filters = ["argocd-apps/luminar/luminar-app-rollout.yaml"]
+            git_credential_id = "GitCredentials-175"
+            git_credential_type = "Library"
+            repository_uri = "https://github.com/harrisonmeister/kubernetes-apps.git"
+        }
+    }
+}
+
+step "argo-rollouts-set-image" {
+    name = "Argo - Rollouts Set Image"
+    properties = {
+        Octopus.Action.TargetRoles = "argo-rollouts"
+    }
+
+    action {
+        properties = {
+            Argo.Rollout.Container.Name = "luminar-container"
+            Argo.Rollout.Image = "{\"PackageId\":\"harrisonmeister/gitops-simple-app\",\"FeedId\":\"docker-hub\"}"
+            Argo.Rollout.Name = "#{Project.Rollout.Name}"
+            Argo.Rollout.Namespace = "#{Project.Namespace}"
+            Octopus.Action.Template.Id = "ActionTemplates-2283"
+            Octopus.Action.Template.Version = "1"
+            OctopusUseBundledTooling = "False"
+        }
+        worker_pool = "hosted-ubuntu"
+
+        packages "Argo.Rollout.Image" {
+            acquisition_location = "NotAcquired"
+            feed = "docker-hub"
+            package_id = "harrisonmeister/gitops-simple-app"
+            properties = {
+                Extract = "True"
+                PackageParameterName = "Argo.Rollout.Image"
+                Purpose = ""
+                SelectionMode = "deferred"
+            }
+        }
+    }
+}
+
+step "argo-rollouts-status" {
+    name = "Argo - Rollouts Status"
+    properties = {
+        Octopus.Action.TargetRoles = "argo-rollouts"
+    }
+
+    action {
+        properties = {
+            Argo.Rollout.Name = "#{Project.Rollout.Name}"
+            Argo.Rollout.Namespace = "#{Project.Namespace}"
+            Argo.Rollout.Timeout = "10s"
+            Octopus.Action.Template.Id = "ActionTemplates-2285"
+            Octopus.Action.Template.Version = "1"
+            OctopusUseBundledTooling = "False"
+        }
+        worker_pool = "hosted-ubuntu"
+    }
+}
+
+step "review-rollout-status" {
+    condition = "Variable"
+    name = "Review Rollout Status"
+    properties = {
+        Octopus.Step.ConditionVariableExpression = "#{unless Octopus.Deployment.Error}#{if Octopus.Action[Argo - Rollouts Status].Output.Status == \"Paused\"}True#{/if}#{/unless}"
+    }
+
+    action {
+        action_type = "Octopus.Manual"
+        environments = ["production"]
+        properties = {
+            Octopus.Action.Manual.BlockConcurrentDeployments = "False"
+            Octopus.Action.Manual.Instructions = <<-EOT
+                Current rollout status: #{Octopus.Action[Argo - Rollouts Status].Output.Status}
+                
+                Status message: #{Octopus.Action[Argo - Rollouts Status].Output.StatusMessage}
+                EOT
+            Octopus.Action.Manual.ResponsibleTeamIds = "global/solutions-engineering"
+        }
+    }
+}
+
+step "argo-rollouts-promote" {
+    condition = "Variable"
+    name = "Argo - Rollouts Promote"
+    properties = {
+        Octopus.Action.TargetRoles = "argo-rollouts"
+        Octopus.Step.ConditionVariableExpression = "#{unless Octopus.Deployment.Error}#{if Octopus.Action[Argo - Rollouts Status].Output.Status == \"Paused\"}True#{/if}#{/unless}"
+    }
+
+    action {
+        properties = {
+            Argo.Rollout.FullPromotion = "False"
+            Argo.Rollout.Name = "#{Project.Rollout.Name}"
+            Argo.Rollout.Namespace = "#{Project.Namespace}"
+            Octopus.Action.Template.Id = "ActionTemplates-2287"
+            Octopus.Action.Template.Version = "1"
+            OctopusUseBundledTooling = "False"
+        }
+        worker_pool = "hosted-ubuntu"
+    }
+}
+
+step "argo-rollouts-status-2" {
+    condition = "Variable"
+    name = "Argo - Rollouts Status after promote"
+    properties = {
+        Octopus.Action.TargetRoles = "argo-rollouts"
+        Octopus.Step.ConditionVariableExpression = "#{unless Octopus.Deployment.Error}#{if Octopus.Action[Argo - Rollouts Status].Output.Status == \"Paused\"}True#{/if}#{/unless}"
+    }
+
+    action "argo-rollouts-status-after-promote" {
+        properties = {
+            Argo.Rollout.Name = "#{Project.Rollout.Name}"
+            Argo.Rollout.Namespace = "#{Project.Namespace}"
+            Argo.Rollout.Timeout = "2m"
+            Octopus.Action.Template.Id = "ActionTemplates-2285"
+            Octopus.Action.Template.Version = "1"
+            OctopusUseBundledTooling = "False"
+        }
+        worker_pool = "hosted-ubuntu"
+    }
+}
