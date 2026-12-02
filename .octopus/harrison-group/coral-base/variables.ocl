@@ -1,0 +1,20 @@
+variable "Project.Cluster.Namespace" {
+    value "coral-base-dev" {
+        environment = ["development"]
+    }
+
+    value "coral-base-prod" {
+        description = ""
+        environment = ["production"]
+    }
+
+    value "coral-base-test" {
+        description = ""
+        environment = ["test"]
+    }
+
+    value "coral-base-#{Octopus.Environment.Name}" {
+        description = ""
+        environment = ["pr-testing"]
+    }
+}

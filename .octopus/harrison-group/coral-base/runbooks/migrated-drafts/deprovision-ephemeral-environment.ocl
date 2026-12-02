@@ -1,0 +1,39 @@
+name = "Deprovision ephemeral environment"
+description = "Removes any prepared infrastructure used in the deployment of a pull request"
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 10
+    type = "Count"
+}
+
+process {
+    step "delete-namespace" {
+        name = "Delete namespace"
+        properties = {
+            Octopus.Action.TargetRoles = "demo-local-k3s-cluster"
+        }
+
+        action {
+            action_type = "Octopus.KubernetesRunScript"
+            notes = "This step deletes the namespace in the kubernetes target. If the namespace doesnt exist, this step should not fail."
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    namespace=$(get_octopusvariable "Project.Cluster.Namespace")
+                    if kubectl get namespace "${namespace}" &>/dev/null; then
+                      kubectl delete namespace "${namespace}"
+                      write_highlight "Namespace '${namespace}' deleted successfully."
+                    else
+                      write_highlight "Namespace '${namespace}' does not exist. Nothing to delete."
+                    fi
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "Bash"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+}

@@ -1,0 +1,36 @@
+name = "Provision ephemeral environment"
+description = "Prepares the necessary infrastructure for deployment of pull requests"
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 10
+    type = "Count"
+}
+
+process {
+    step "create-namespace" {
+        name = "Create namespace"
+        properties = {
+            Octopus.Action.TargetRoles = "demo-local-k3s-cluster"
+        }
+
+        action {
+            action_type = "Octopus.KubernetesRunScript"
+            notes = "This step creates the namespace in the kubernetes target. If the namespace already exists, this step should fail."
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    namespace=$(get_octopusvariable "Project.Cluster.Namespace")
+                    kubectl create namespace "${namespace}"
+                    write_highlight "Namespace: '${namespace}' created successfully."
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "Bash"
+            }
+            worker_pool = "hosted-windows"
+            worker_pool_variable = ""
+        }
+    }
+}
