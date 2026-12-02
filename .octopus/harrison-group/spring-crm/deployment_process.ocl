@@ -28,7 +28,7 @@ step "mysql-create-database-if-not-exists" {
             createUserPassword = "#{Project.MySql.Admin.Password}"
             createUseSSL = "True"
             mySqlAuthenticationMethod = "usernamepassword"
-            Octopus.Action.Template.Id = "ActionTemplates-2548"
+            Octopus.Action.Template.Id = "ActionTemplates-2036"
             Octopus.Action.Template.Version = "9"
         }
         worker_pool = "hosted-ubuntu"
@@ -52,7 +52,7 @@ step "generate-spring-crm-database-changes-info" {
             Flyway.License.Key = "#{Project.MySql.Flyway.Key}"
             Flyway.Package.Value = "{\"PackageId\":\"springcrm.db\",\"FeedId\":\"octopus-server-built-in\"}"
             Flyway.Target.Url = "#{Project.Database.ConnectionString}"
-            Octopus.Action.Template.Id = "ActionTemplates-2549"
+            Octopus.Action.Template.Id = "ActionTemplates-2039"
             Octopus.Action.Template.Version = "11"
             OctopusUseBundledTooling = "False"
         }
@@ -107,7 +107,7 @@ step "deploy-spring-crm-database-changes-using-flyway" {
             Flyway.License.Key = "#{Project.MySql.Flyway.Key}"
             Flyway.Package.Value = "{\"PackageId\":\"springcrm.db\",\"FeedId\":\"octopus-server-built-in\"}"
             Flyway.Target.Url = "#{Project.Database.ConnectionString}"
-            Octopus.Action.Template.Id = "ActionTemplates-2549"
+            Octopus.Action.Template.Id = "ActionTemplates-2039"
             Octopus.Action.Template.Version = "11"
             OctopusUseBundledTooling = "False"
         }
