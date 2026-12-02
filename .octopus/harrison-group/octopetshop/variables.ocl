@@ -144,7 +144,7 @@ variable "Octopus.Aws.Regions" {
 variable "Octopus.Azure.Account" {
     type = "AzureAccount"
 
-    value "octopetshop-azure-subscription" {
+    value "octopus-demos-and-support" {
         action = ["create-web-app-service-azure-discovery"]
     }
 }
