@@ -1,0 +1,45 @@
+variable "DigitalSign.CleanedEnvironmentName" {
+    value "#{Octopus.Environment.Name | Replace \"[^a-zA-Z]+\" \"-\" | ToLower}" {}
+}
+
+variable "DigitalSign.CleanedSpaceName" {
+    value "#{Octopus.Space.Name | Replace \"[^a-zA-Z]+\" \"-\" | ToLower}" {}
+}
+
+variable "DigitalSign.Cluster.Namespace" {
+    value "#{Tenant.Cluster.Namespace}" {}
+}
+
+variable "DigitalSign.Log.Provider" {
+    value "NLog" {}
+}
+
+variable "DigitalSign.WorkerPool" {
+    type = "WorkerPool"
+
+    value "azure-worker-pool" {}
+}
+
+variable "metadata:namespace" {
+    value "#{DigitalSign.Cluster.Namespace}" {}
+}
+
+variable "DigitalSign.ContainerPort" {
+    value "5000" {}
+}
+
+variable "DigitalSign.DeploymentName" {
+    value "digitalsign-deployment" {}
+}
+
+variable "metadata:name" {
+    value "#{DigitalSign.DeploymentName}" {}
+}
+
+variable "spec:containers:0:image" {
+    value "docker.io/harrisonmeister/gitops-simple-app:#{Octopus.Action.Package[gitops-simple-app].PackageVersion}" {}
+}
+
+variable "spec:template:spec:containers:0:ports:0:containerPort" {
+    value "#{DigitalSign.ContainerPort}" {}
+}
