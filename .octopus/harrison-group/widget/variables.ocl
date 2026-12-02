@@ -1,0 +1,13 @@
+variable "Widget.Azure.Account" {
+    type = "AzureAccount"
+
+    value "octopus-demos-and-support" {}
+}
+
+variable "Widget.Color" {
+    value "orange" {}
+}
+
+variable "Widget.StampOverride" {
+    value "#{if Widget.Stamp = \"\"}generic-stamp#{else}#{Widget.Stamp}#{/if}" {}
+}
