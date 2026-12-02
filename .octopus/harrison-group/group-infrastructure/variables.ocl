@@ -67,7 +67,7 @@ variable "Project.Demo.SpaceName" {
 }
 
 variable "Project.Agent.ChartVersion" {
-    value "3.*.*" {}
+    value "4.*.*" {}
 }
 
 variable "Project.Demo.WaitMinutes" {

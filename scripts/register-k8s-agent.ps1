@@ -11,7 +11,7 @@
 #   Project.Agent.Name              Target name on this instance, e.g. demo-aks-main
 #   Project.Agent.Namespace         octopus-agent-markharrison-octopus-app
 #   Project.Agent.HelmRelease       markharrison-octopus-app-aks-main
-#   Project.Agent.ChartVersion      3.*.*
+#   Project.Agent.ChartVersion      4.*.* (v4 dropped the built-in NFS server; the cluster default ReadWriteOnce storage is used)
 #   Project.Agent.Environments      development,test,staging,production,security,dr
 #   Project.Agent.Tags              demo-k8s-cluster
 #   Project.Agent.Tenants           Optional, tenants to connect the target to, comma-separated (names)
