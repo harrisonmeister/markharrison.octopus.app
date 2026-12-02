@@ -44,12 +44,6 @@ variable "OctoFX.VM.Admin.Username" {
     value "octoadmin" {}
 }
 
-variable "OctoFX.WorkerPool" {
-    type = "WorkerPool"
-
-    value "azure-worker-pool" {}
-}
-
 variable "OctoFXDatabase" {
     value "Server=#{OctoFX.Database.Server};Initial Catalog=#{OctoFX.Database.Name};Persist Security Info=False;User ID=#{OctoFX.Database.User};Password=#{OctoFX.Database.UserPassword};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;" {}
 }
@@ -66,4 +60,10 @@ variable "OctoFX.Azure.Account" {
     type = "AzureAccount"
 
     value "octopus-demos-and-support" {}
+}
+
+variable "OctoFX.WorkerPool" {
+    type = "WorkerPool"
+
+    value "hosted-ubuntu" {}
 }
