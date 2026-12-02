@@ -1,0 +1,735 @@
+name = "🧱 CyberArk - Build Server"
+default_guided_failure_mode = "EnvironmentDefault"
+description = "Builds the CyberArk Conjur server for the demo"
+environment_scope = "Specified"
+environments = ["production"]
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 3
+    type = "Count"
+}
+
+process {
+    step "create-resource-group" {
+        name = "Create Resource Group"
+
+        action {
+            action_type = "Octopus.AzurePowerShell"
+            properties = {
+                Octopus.Action.Azure.AccountId = "#{Infra.Azure.Account}"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    $resourceGroupName = $OctopusParameters["Infra.Azure.ResourceGroupName"]
+                    $resourceGroupLocation = "$($OctopusParameters["Infra.Azure.ResourceGroupLocation"])"
+                    if ((az group exists --name $resourceGroupName) -eq $false)
+                    {
+                    	Write-Output "Creating resource group $resourceGroupName in $resourceGroupLocation."
+                        az group create --location $resourceGroupLocation --name $resourceGroupName --tags "owner=mark.harrison" "keep=true"
+                    }
+                    else {
+                    	Write-Output "Resource group $resourceGroupName already exists in $resourceGroupLocation."
+                    }
+                    
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopusdeploy/worker-tools:6.6.8-ubuntu.24.04"
+            }
+        }
+    }
+
+    step "convert-vm-init-script" {
+        name = "Convert VM Init Script"
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    # Define cloud init script
+                    $cloudInitScript = @'
+                    #!/bin/bash
+                    
+                    # Install Octopus listening tentacle
+                    serverUrl="#{Global.Octopus.ServerUrl}"   # The url of your Octous server
+                    thumbprint="#{Global.Octopus.ServerThumbprint}"       # The thumbprint of your Octopus Server
+                    apiKey="#{Global.Octopus.ApiKey}"           # An Octopus Server api key with permission to add machines
+                    name="#{Conjur.Machine.Name}"      # The name of the Tentacle at is will appear in the Octopus portal
+                    publicHostName="#{Conjur.Machine.Name}.#{Infra.Azure.ResourceGroupLocation}.cloudapp.azure.com"      # The url to the tentacle
+                    environment="#{Octopus.Environment.Name}"  # The environment to register the Tentacle in
+                    conjurRole="conjur-server"   # Role for Conjur
+                    configFilePath="/etc/octopus/default/tentacle-default.config"
+                    applicationPath="/home/Octopus/Applications/"
+                    spaceName="#{Octopus.Space.Name}"
+                    
+                    sudo apt install --no-install-recommends gnupg curl ca-certificates apt-transport-https && \
+                    curl -sSfL https://apt.octopus.com/public.key | sudo apt-key add - && \
+                    sudo sh -c "echo deb https://apt.octopus.com/ stable main > /etc/apt/sources.list.d/octopus.com.list" && \
+                    sudo apt update && sudo apt install tentacle -y
+                    
+                    sudo /opt/octopus/tentacle/Tentacle create-instance --config "$configFilePath"
+                    sudo /opt/octopus/tentacle/Tentacle new-certificate --if-blank
+                    sudo /opt/octopus/tentacle/Tentacle configure --port 10933 --noListen False --reset-trust --app "$applicationPath"
+                    sudo /opt/octopus/tentacle/Tentacle configure --trust $thumbprint
+                    echo "Registering the Tentacle $name with server $serverUrl in environment $environment with role $role"
+                    sudo /opt/octopus/tentacle/Tentacle register-with --server "$serverUrl" --apiKey "$apiKey" --name "$name" --env "Development" --env "Test" --env "Production" --role "$conjurRole" --space "$spaceName" --publicHostName "$publicHostName"
+                    sudo /opt/octopus/tentacle/Tentacle service --install --start
+                    
+                    '@
+                    
+                    Write-Output "Converting cloudInitScript to base64"
+                    
+                    # Convert to base 64
+                    $cloudInitScript = [System.Convert]::ToBase64String([system.Text.Encoding]::UTF8.GetBytes($cloudInitScript))
+                    
+                    # Set output variable
+                    Set-OctopusVariable -name "CloudInitScript" -value $cloudInitScript
+                    
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "deploy-ubuntu-arm-template" {
+        name = "Deploy Ubuntu ARM template"
+
+        action {
+            action_type = "Octopus.AzureResourceGroup"
+            properties = {
+                Octopus.Action.Azure.AccountId = "#{Infra.Azure.Account}"
+                Octopus.Action.Azure.ResourceGroupDeploymentMode = "Incremental"
+                Octopus.Action.Azure.ResourceGroupName = "#{Infra.Azure.ResourceGroupName}"
+                Octopus.Action.Azure.ResourceGroupTemplate = <<-EOT
+                    {
+                        "$schema": "http://schema.management.azure.com/schemas/2015-01-01/deploymentTemplate.json#",
+                        "contentVersion": "1.0.0.0",
+                        "parameters": {
+                            "location": {
+                                "type": "string"
+                            },
+                            "networkInterfaceName": {
+                                "type": "string"
+                            },
+                            "networkSecurityGroupName": {
+                                "type": "string"
+                            },
+                            "networkSecurityGroupRules": {
+                                "type": "array"
+                            },
+                            "subnetName": {
+                                "type": "string"
+                            },
+                            "virtualNetworkName": {
+                                "type": "string"
+                            },
+                            "addressPrefixes": {
+                                "type": "array"
+                            },
+                            "subnets": {
+                                "type": "array"
+                            },
+                            "publicIpAddressName": {
+                                "type": "string"
+                            },
+                            "publicIpAddressType": {
+                                "type": "string"
+                            },
+                            "publicIpAddressSku": {
+                                "type": "string"
+                            },
+                            "virtualMachineName": {
+                                "type": "string"
+                            },
+                            "virtualMachineRG": {
+                                "type": "string"
+                            },
+                            "osDiskType": {
+                                "type": "string"
+                            },
+                            "virtualMachineSize": {
+                                "type": "string"
+                            },
+                            "adminUsername": {
+                                "type": "string"
+                            },
+                            "adminPassword": {
+                                "type": "secureString"
+                            },
+                            "customData": {
+                                "type": "secureString"
+                            },
+                            "dnsLabelPrefix": {
+                                "type": "string"
+                            }
+                        },
+                        "variables": {
+                            "nsgId": "[resourceId(resourceGroup().name, 'Microsoft.Network/networkSecurityGroups', parameters('networkSecurityGroupName'))]",
+                            "vnetId": "[resourceId(resourceGroup().name,'Microsoft.Network/virtualNetworks', parameters('virtualNetworkName'))]",
+                            "subnetRef": "[concat(variables('vnetId'), '/subnets/', parameters('subnetName'))]",
+                            
+                            "storageAccountSasTokenRequestContent": {
+                                "signedServices": "bt",
+                                "signedResourceTypes": "co",
+                                "signedPermission": "acluw",
+                                "signedExpiry": "9001-01-31T08:00:00Z"
+                            }
+                        },
+                        "resources": [
+                            {
+                                "name": "[parameters('networkInterfaceName')]",
+                                "type": "Microsoft.Network/networkInterfaces",
+                                "apiVersion": "2019-07-01",
+                                "location": "[parameters('location')]",
+                                "dependsOn": [
+                                    "[concat('Microsoft.Network/networkSecurityGroups/', parameters('networkSecurityGroupName'))]",
+                                    "[concat('Microsoft.Network/virtualNetworks/', parameters('virtualNetworkName'))]",
+                                    "[concat('Microsoft.Network/publicIpAddresses/', parameters('publicIpAddressName'))]"
+                                ],
+                                "properties": {
+                                    "ipConfigurations": [
+                                        {
+                                            "name": "ipconfig1",
+                                            "properties": {
+                                                "subnet": {
+                                                    "id": "[variables('subnetRef')]"
+                                                },
+                                                "privateIPAllocationMethod": "Dynamic",
+                                                "publicIpAddress": {
+                                                    "id": "[resourceId(resourceGroup().name, 'Microsoft.Network/publicIpAddresses', parameters('publicIpAddressName'))]"
+                                                }
+                                            }
+                                        }
+                                    ],
+                                    "networkSecurityGroup": {
+                                        "id": "[variables('nsgId')]"
+                                    }
+                                },
+                                "tags": {
+                                    "Space": "#{Octopus.Space.Name}",
+                                    "Environment": "#{Octopus.Environment.Name}"
+                                }
+                            },
+                            {
+                                "name": "[parameters('networkSecurityGroupName')]",
+                                "type": "Microsoft.Network/networkSecurityGroups",
+                                "apiVersion": "2019-02-01",
+                                "location": "[parameters('location')]",
+                                "properties": {
+                                    "securityRules": "[parameters('networkSecurityGroupRules')]"
+                                },
+                                "tags": {
+                                    "Space": "#{Octopus.Space.Name}",
+                                    "Environment": "#{Octopus.Environment.Name}"
+                                }
+                            },
+                            {
+                                "name": "[parameters('virtualNetworkName')]",
+                                "type": "Microsoft.Network/virtualNetworks",
+                                "apiVersion": "2019-09-01",
+                                "location": "[parameters('location')]",
+                                "properties": {
+                                    "addressSpace": {
+                                        "addressPrefixes": "[parameters('addressPrefixes')]"
+                                    },
+                                    "subnets": "[parameters('subnets')]"
+                                },
+                                "tags": {
+                                    "Space": "#{Octopus.Space.Name}",
+                                    "Environment": "#{Octopus.Environment.Name}"
+                                }
+                            },
+                            {
+                                "name": "[parameters('publicIpAddressName')]",
+                                "type": "Microsoft.Network/publicIpAddresses",
+                                "apiVersion": "2019-02-01",
+                                "location": "[parameters('location')]",
+                                "properties": {
+                                    "publicIpAllocationMethod": "[parameters('publicIpAddressType')]",
+                                    "dnsSettings": {
+                                      "domainNameLabel": "[parameters('dnsLabelPrefix')]"
+                                    }
+                                },
+                                "sku": {
+                                    "name": "[parameters('publicIpAddressSku')]"
+                                },
+                                "tags": {
+                                    "Space": "#{Octopus.Space.Name}",
+                                    "Environment": "#{Octopus.Environment.Name}"
+                                }
+                            },
+                            {
+                                "name": "[parameters('virtualMachineName')]",
+                                "type": "Microsoft.Compute/virtualMachines",
+                                "apiVersion": "2019-07-01",
+                                "location": "[parameters('location')]",
+                                "dependsOn": [
+                                    "[concat('Microsoft.Network/networkInterfaces/', parameters('networkInterfaceName'))]"
+                                ],
+                                "properties": {
+                                    "hardwareProfile": {
+                                        "vmSize": "[parameters('virtualMachineSize')]"
+                                    },
+                                    "storageProfile": {
+                                        "osDisk": {
+                                            "createOption": "fromImage",
+                                            "managedDisk": {
+                                                "storageAccountType": "[parameters('osDiskType')]"
+                                            }
+                                        },
+                                        "imageReference": {
+                                            "publisher": "canonical",
+                                            "offer": "0001-com-ubuntu-server-focal",
+                                            "sku": "20_04-lts-gen2",
+                                            "version": "latest"
+                                        }
+                                    },
+                                    "networkProfile": {
+                                        "networkInterfaces": [
+                                            {
+                                                "id": "[resourceId('Microsoft.Network/networkInterfaces', parameters('networkInterfaceName'))]"
+                                            }
+                                        ]
+                                    },
+                                    "osProfile": {
+                                        "computerName": "[parameters('virtualMachineName')]",
+                                        "adminUsername": "[parameters('adminUsername')]",
+                                        "adminPassword": "[parameters('adminPassword')]",
+                                        "customData": "[parameters('customData')]"
+                                    }
+                                },
+                                "tags": {
+                                    "Space": "#{Octopus.Space.Name}",
+                                    "Environment": "#{Octopus.Environment.Name}"
+                                }
+                            }
+                        ],
+                        "outputs": {
+                            "adminUsername": {
+                                "type": "string",
+                                "value": "[parameters('adminUsername')]"
+                            }
+                        }
+                    }
+                    EOT
+                Octopus.Action.Azure.ResourceGroupTemplateParameters = "{\"location\":{\"value\":\"#{Infra.Azure.ResourceGroupLocation}\"},\"networkInterfaceName\":{\"value\":\"#{Global.Environment.Prefix}conjur\"},\"networkSecurityGroupName\":{\"value\":\"#{Infra.Azure.NetworkSecurityGroupName}\"},\"networkSecurityGroupRules\":{\"value\":[{\"name\":\"markh-ssh\",\"properties\":{\"priority\":300,\"protocol\":\"TCP\",\"access\":\"Allow\",\"direction\":\"Inbound\",\"sourceAddressPrefix\":\"217.155.33.37\",\"sourcePortRange\":\"*\",\"destinationAddressPrefix\":\"*\",\"destinationPortRange\":\"22\"}},{\"name\":\"octopus_tentacle\",\"properties\":{\"priority\":400,\"protocol\":\"TCP\",\"access\":\"Allow\",\"direction\":\"Inbound\",\"sourceAddressPrefix\":\"*\",\"sourcePortRange\":\"*\",\"destinationAddressPrefix\":\"*\",\"destinationPortRange\":\"10933\"}}]},\"subnetName\":{\"value\":\"#{Infra.Azure.SubnetName}\"},\"virtualNetworkName\":{\"value\":\"#{Infra.Azure.NetworkName}\"},\"addressPrefixes\":{\"value\":\"#{Infra.Azure.Address.Prefixes}\"},\"subnets\":{\"value\":\"#{Infra.Azure.Subnets}\"},\"publicIpAddressName\":{\"value\":\"conjur-#{Octopus.Environment.Name}\"},\"publicIpAddressType\":{\"value\":\"Dynamic\"},\"publicIpAddressSku\":{\"value\":\"Basic\"},\"virtualMachineName\":{\"value\":\"#{Conjur.Machine.Name}\"},\"virtualMachineRG\":{\"value\":\"#{Infra.Azure.SharedResources.ResourceGroupName}\"},\"osDiskType\":{\"value\":\"Standard_LRS\"},\"virtualMachineSize\":{\"value\":\"Standard_B2ms\"},\"adminUsername\":{\"value\":\"#{Conjur.Machine.Username}\"},\"adminPassword\":{\"value\":\"#{Conjur.Machine.Password}\"},\"customData\":{\"value\":\"#{Octopus.Action[Convert VM Init Script].Output.CloudInitScript}\"},\"dnsLabelPrefix\":{\"value\":\"#{Conjur.Machine.Name}\"}}"
+                Octopus.Action.Azure.TemplateSource = "Inline"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopusdeploy/worker-tools:6.6.8-ubuntu.24.04"
+            }
+        }
+    }
+
+    step "octopus-wait-for-deployment-target-registration" {
+        name = "Octopus - Wait for Deployment Target registration"
+
+        action {
+            properties = {
+                Octopus.Action.Template.Id = "ActionTemplates-2024"
+                Octopus.Action.Template.Version = "3"
+                odApiKey = "#{Global.Octopus.ApiKey}"
+                odEnv = "#{Octopus.Environment.Name}"
+                odName = "#{Conjur.Machine.Name}"
+                odRole = "conjur-server"
+                odTimeout = "600"
+                odUrl = "#{Global.Octopus.ServerUrl}"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "check-conjur-server-health" {
+        name = "Check Conjur server health"
+        properties = {
+            Octopus.Action.TargetRoles = "conjur-server"
+        }
+
+        action {
+            action_type = "Octopus.HealthCheck"
+            properties = {
+                Octopus.Action.HealthCheck.ErrorHandling = "TreatExceptionsAsErrors"
+                Octopus.Action.HealthCheck.IncludeMachinesInDeployment = "IncludeCheckedMachines"
+                Octopus.Action.HealthCheck.Type = "ConnectionTest"
+            }
+        }
+    }
+
+    step "install-tooling" {
+        name = "Install tooling"
+        properties = {
+            Octopus.Action.TargetRoles = "conjur-server"
+        }
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.RunOnServer = "false"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    echo "##octopus[stderr-progress]"
+                    
+                    # Install JQ
+                    echo "Installing JQ"
+                    sudo apt update && sudo apt install jq -y
+                    
+                    # Install PSCore
+                    ## Install system components
+                    sudo apt update  && sudo apt install -y curl gnupg apt-transport-https
+                    
+                    ## Import the public repository GPG keys
+                    curl https://packages.microsoft.com/keys/microsoft.asc | sudo apt-key add -
+                    
+                    ## Register the Microsoft Product feed
+                    sudo sh -c 'echo "deb [arch=amd64] https://packages.microsoft.com/repos/microsoft-debian-bullseye-prod bullseye main" > /etc/apt/sources.list.d/microsoft.list'
+                    
+                    ## Install PowerShell
+                    echo "Installing Powershell"
+                    sudo apt update && sudo apt install -y powershell
+                    
+                    echo "Downloading and installing docker"
+                    sudo apt-get update
+                    sudo apt-get -y install apt-transport-https ca-certificates curl software-properties-common
+                    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo apt-key add -
+                    sudo add-apt-repository "deb [arch=amd64] https://download.docker.com/linux/ubuntu bionic stable"
+                    sudo apt-get update
+                    sudo apt-get -y install docker-ce docker-ce-cli containerd.io
+                    
+                    echo "Downloading and installing docker-compose"
+                    sudo curl -L "https://github.com/docker/compose/releases/download/1.29.2/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
+                    
+                    echo "Make docker-compose executable"
+                    sudo chmod +x /usr/local/bin/docker-compose
+                    
+                    echo "##octopus[stderr-default]"
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "Bash"
+            }
+            worker_pool_variable = ""
+        }
+    }
+
+    step "connect-tenants-to-websphere-server" {
+        name = "Connect tenants to conjur server"
+
+        action "connect-tenants-to-conjur-server" {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    $ErrorActionPreference = "Continue";
+                    
+                    # Define working variables
+                    $octopusURL = $OctopusParameters["Global.Octopus.ServerUrl"]
+                    $octopusAPIKey = $OctopusParameters["Global.Octopus.ApiKey"]
+                    $header = @{ "X-Octopus-ApiKey" = $octopusAPIKey }
+                    $spaceName = $OctopusParameters["Octopus.Space.Name"]
+                    
+                    # Target tenant deployment participation - select either "Tenanted" or "TenantedOrUntenanted"
+                    $tenantedDeploymentParticipation = "TenantedOrUntenanted"
+                    $machineNames = @($OctopusParameters["Conjur.Machine.Name"])
+                    $tenantNames = @("-Internal-", "Getafe Hive", "Valencia Logistics", "Zaragoza Logistics")
+                    
+                    # Get space
+                    $space = (Invoke-RestMethod -Method Get -Uri "$octopusURL/api/spaces/all" -Headers $header) | Where-Object { $_.Name -eq $spaceName }
+                    
+                    # Get machines
+                    $allMachines = (Invoke-RestMethod -Method Get -Uri "$octopusURL/api/$($space.Id)/machines/all" -Headers $header)
+                    
+                    # Get tenants
+                    $allTenants = (Invoke-RestMethod -Method Get -Uri "$octopusUrl/api/$($space.Id)/tenants/all" -Headers $header)
+                    
+                    foreach ($machineName in $machineNames) {
+                        
+                        # Get machine
+                        $machine = $allMachines | Where-Object { $_.Name -eq $machineName }
+                    
+                        # Update tenanted deployment participation
+                        $machine.TenantedDeploymentParticipation = $tenantedDeploymentParticipation
+                    
+                        foreach ($tenantName in $tenantNames) {
+                            # Exchange tenant name for tenant ID
+                            $tenant = $allTenants | Where-Object { $_.name -eq $tenantName }
+                    
+                            # Associate tenant ID to deployment target
+                            $machine.TenantIds += ($tenant.Id)
+                        }
+                    
+                        Invoke-RestMethod -Method Put -Uri "$octopusURL/api/$($space.Id)/machines/$($machine.Id)" -Body ($machine | ConvertTo-Json -Depth 10) -Headers $header
+                    }
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "pull-conjur-docker-images" {
+        name = "Pull conjur docker images"
+        properties = {
+            Octopus.Action.TargetRoles = "conjur-server"
+        }
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.RunOnServer = "false"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    isNotSet() {
+                        [ -z "${1}" ]
+                    }
+                    
+                    fail() { echo -e "${red}$*${reset}"; exit 1; }
+                    
+                    echo "##octopus[stderr-progress]"
+                    echo "Beginning Conjur configuration"
+                    
+                    WorkingDir="$PWD"
+                    ConjurPackagePath=$(get_octopusvariable "Octopus.Action.Package[octo-conjur-quickstart].ExtractedPath")
+                    
+                    cd $ConjurPackagePath
+                    echo "PWD: $PWD"
+                    
+                    echo "Executing docker-compose pull."
+                    docker-compose pull
+                    
+                    echo "Completed Conjur pre-pull"
+                    echo "##octopus[stderr-default]"
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "Bash"
+            }
+            worker_pool_variable = ""
+
+            packages "octo-conjur-quickstart" {
+                acquisition_location = "Server"
+                feed = "octopus-server-built-in"
+                package_id = "octo-conjur-quickstart"
+                properties = {
+                    Extract = "True"
+                    Purpose = ""
+                    SelectionMode = "immediate"
+                }
+            }
+        }
+    }
+
+    step "configure-conjur-instance" {
+        name = "Configure Conjur instance"
+        properties = {
+            Octopus.Action.TargetRoles = "conjur-server"
+        }
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.RunOnServer = "false"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    isNotSet() {
+                        [ -z "${1}" ]
+                    }
+                    
+                    fail() { echo -e "${red}$*${reset}"; exit 1; }
+                    
+                    echo "##octopus[stderr-progress]"
+                    echo "Beginning Conjur configuration"
+                    
+                    WorkingDir="$PWD"
+                    ConjurPackagePath=$(get_octopusvariable "Octopus.Action.Package[octo-conjur-quickstart].ExtractedPath")
+                    
+                    cd $ConjurPackagePath
+                    echo "PWD: $PWD"
+                    
+                    echo "Executing docker-compose pull."
+                    docker-compose pull > /dev/null 2>&1
+                    
+                    echo "Executing docker-compose stop"
+                    docker-compose stop > /dev/null 2>&1
+                    
+                    echo "Generating data-key"
+                    dataKey=$(docker-compose run --no-deps --rm conjur data-key generate)
+                    
+                    dataKeyPath="$WorkingDir/data_key"
+                    echo $dataKey > $dataKeyPath
+                    
+                    echo "Setting data_key as Output variable"
+                    set_octopusvariable "Conjur.DataKey" "$dataKey" -sensitive
+                    
+                    echo "exporting CONJUR_DATA_KEY"
+                    export CONJUR_DATA_KEY="$(< $WorkingDir/data_key)"
+                    
+                    echo "Executing docker-compose up -d"
+                    docker-compose up -d > /dev/null 2>&1
+                    
+                    # Give time for the container(s) to spin up
+                    sleep 15
+                    
+                    ConjurAccountName=$(get_octopusvariable "Conjur.Account.Name")
+                    ConjurAccountPassword=$(get_octopusvariable "Conjur.Account.Password")
+                    adminKeyPath="$WorkingDir/admin_key"
+                    
+                    
+                    echo "Creating conjur account."
+                    docker-compose exec -T conjur conjurctl account create $ConjurAccountName > $adminKeyPath
+                    
+                    FILE=/root/.conjurrc
+                    if [ -f "$FILE" ]; then
+                        echo "$FILE exists, removing"
+                        rm -f $FILE 
+                    fi
+                    
+                    echo "Executing docker-compose to connect conjur client to server (one-time)."
+                    echo "y" | docker-compose exec -T client conjur init -u https://proxy -a $ConjurAccountName --self-signed # pass in y to automatically answer yes to trust the self-signed certificate
+                    
+                    # Wait a little more before trying to log in
+                    sleep 15
+                    
+                    echo "Logging in as admin."
+                    apiKey=$(cat "$adminKeyPath" | grep "API key for admin: " | cut -d ":" -f 2 | xargs)
+                    
+                    docker-compose exec -T client conjur login -i admin -p $apiKey
+                    
+                    echo "Loading OctoSecrets policy"
+                    octoSecretsDataPath="$WorkingDir/octosecrets_data"
+                    
+                    docker-compose exec -T client conjur policy load -b root -f policy/OctoSecrets.yml > "$octoSecretsDataPath"
+                    
+                    octoSecretsData="$(< $octoSecretsDataPath)"
+                    
+                    userAccount=$(get_octopusvariable "Conjur.User.FullName")
+                    echo "extracting user account API Key: $userAccount"
+                    
+                    userApiKey=$(echo "$octoSecretsData" | jq --arg userAccount "$userAccount" '.created_roles | .[$userAccount].api_key' -r)
+                    
+                    if isNotSet "${userApiKey}"; then
+                        fail "ERROR: user ApiKey not found."
+                    fi
+                    
+                    echo "Setting user API key as Output variable"
+                    set_octopusvariable "Conjur.RetrieveSecrets.User.ApiKey" "$userApiKey" -sensitive
+                    
+                    echo "extracting OctopusDeployer API Key"
+                    hostname=$(get_octopusvariable "Conjur.Host.FullName")
+                    OctopusDeployerApiKey=$(echo "$octoSecretsData" | jq --arg hostname "$hostname" '.created_roles | .[$hostname].api_key' -r)
+                    
+                    if isNotSet "${OctopusDeployerApiKey}"; then
+                        fail "ERROR: OctopusDeployer ApiKey not found."
+                    fi
+                    
+                    echo "Setting OctopusDeployerApiKey as Output variable"
+                    set_octopusvariable "Conjur.RetrieveSecrets.Host.ApiKey" "$OctopusDeployerApiKey" -sensitive
+                    
+                    echo "logging out as admin"
+                    docker-compose exec -T client conjur logout
+                    
+                    userAccountName=$(get_octopusvariable "Conjur.User.Account")
+                    echo "logging in as $userAccountName"
+                    docker-compose exec -T client conjur login -i $userAccountName -p $userApiKey
+                    
+                    echo "retrieving example secrets to store"
+                    exampleSecretUsername=$(get_octopusvariable "Conjur.Secrets.Example.Username")
+                    exampleSecretPassword=$(get_octopusvariable "Conjur.Secrets.Example.Password")
+                    
+                    echo "generating new random SSH key"
+                    ssh-keygen -t rsa -b 4096 -f conjur_octosecret_ssl_private_key -N '' <<< y
+                    exampleSecretSSHKey="$(< conjur_octosecret_ssl_private_key)"
+                    
+                    echo "storing secrets"
+                    docker-compose exec -T client conjur variable set -i OctoSecrets/credentials/username -v ${exampleSecretUsername}
+                    
+                    docker-compose exec -T client conjur variable set -i OctoSecrets/credentials/password -v ${exampleSecretPassword}
+                    
+                    docker-compose exec -T client conjur variable set -i OctoSecrets/ssl/private_key -v "${exampleSecretSSHKey}"
+                    
+                    docker-compose exec -t client conjur list
+                    
+                    echo "Completed Conjur configuration!"
+                    echo "##octopus[stderr-default]"
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "Bash"
+            }
+            worker_pool_variable = ""
+
+            packages "octo-conjur-quickstart" {
+                acquisition_location = "Server"
+                feed = "octopus-server-built-in"
+                package_id = "octo-conjur-quickstart"
+                properties = {
+                    Extract = "True"
+                    Purpose = ""
+                    SelectionMode = "immediate"
+                }
+            }
+        }
+    }
+
+    step "save-conjur-data-key" {
+        name = "Save Conjur Data Key"
+
+        action {
+            properties = {
+                Octopus.Action.Template.Id = "ActionTemplates-2026"
+                Octopus.Action.Template.Version = "5"
+                StepTemplate_ApiKey = "#{Global.Octopus.ApiKey}"
+                StepTemplate_DeploymentStep = "Configure Conjur instance"
+                StepTemplate_IsSensitive = "True"
+                StepTemplate_VariableName = "Conjur.DataKey"
+                StepTemplate_VariableSetName = "CyberArk Conjur"
+                StepTemplate_VariableSetType = "library"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "save-conjur-host-key" {
+        name = "Save Conjur Host Key"
+
+        action {
+            properties = {
+                Octopus.Action.Template.Id = "ActionTemplates-2026"
+                Octopus.Action.Template.Version = "5"
+                StepTemplate_ApiKey = "#{Global.Octopus.ApiKey}"
+                StepTemplate_DeploymentStep = "Configure Conjur instance"
+                StepTemplate_IsSensitive = "True"
+                StepTemplate_VariableName = "Conjur.RetrieveSecrets.Host.ApiKey"
+                StepTemplate_VariableSetName = "CyberArk Conjur"
+                StepTemplate_VariableSetType = "library"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "save-conjur-user-key" {
+        name = "Save Conjur User Key"
+
+        action {
+            properties = {
+                Octopus.Action.Template.Id = "ActionTemplates-2026"
+                Octopus.Action.Template.Version = "5"
+                StepTemplate_ApiKey = "#{Global.Octopus.ApiKey}"
+                StepTemplate_DeploymentStep = "Configure Conjur instance"
+                StepTemplate_IsSensitive = "True"
+                StepTemplate_VariableName = "Conjur.RetrieveSecrets.User.ApiKey"
+                StepTemplate_VariableSetName = "CyberArk Conjur"
+                StepTemplate_VariableSetType = "library"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+}

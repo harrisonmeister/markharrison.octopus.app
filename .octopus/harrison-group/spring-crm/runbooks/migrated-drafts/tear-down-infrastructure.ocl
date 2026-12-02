@@ -1,0 +1,247 @@
+name = "💥 Infra - Destroy Project Infrastructure"
+default_guided_failure_mode = "EnvironmentDefault"
+description = <<-EOT
+        Tears down the project infrastructure (e.g. websphere server) for the demo.
+        
+        _This runbook should be run for each environment_
+        EOT
+environment_scope = "FromProjectLifecycles"
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 3
+    type = "Count"
+}
+
+process {
+    step "delete-conjur-server" {
+        name = "Delete Websphere server"
+
+        action "delete-dev-server" {
+            action_type = "Octopus.AzurePowerShell"
+            properties = {
+                Octopus.Action.Azure.AccountId = "#{Infra.Azure.Account}"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    $ErrorActionPreference = "Stop"
+                    
+                    function Invoke-AzChecked {
+                        param([string]$Description, [scriptblock]$Command)
+                        Write-Host $Description
+                        & $Command
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Failed: $Description (exit code $LASTEXITCODE)"
+                        }
+                    }
+                    
+                    $resourceGroup = $OctopusParameters["Infra.Azure.ResourceGroupName"]
+                    if ((az group exists --name $resourceGroup) -eq $true)
+                    {
+                        Write-Output "Resource group $resourceGroup exists."
+                    
+                        $machineName = $OctopusParameters["Infra.Azure.Websphere.Machine.Name"]
+                    
+                        $vmList = (az vm list --resource-group $resourceGroup -d -o table --query "[?name=='$machineName']")
+                    
+                        if ([string]::IsNullOrWhitespace($vmList) -eq $false)
+                        {
+                            Write-Output "Machine $machineName exists"
+                    
+                            $envPrefix = $OctopusParameters["Global.Environment.Prefix"]
+                    
+                            $nsgName = "$($envPrefix)websphere"
+                            $osDisk = (az vm show --resource-group $resourceGroup --name $machineName --query "storageProfile.osDisk.name" --output tsv)
+                            $dataDisks = @(az vm show --resource-group $resourceGroup --name $machineName --query "storageProfile.dataDisks[].name" --output tsv)
+                            $nics = @(az vm show --resource-group $resourceGroup --name $machineName --query "networkProfile.networkInterfaces[].id" --output tsv)
+                    
+                            # Collect public IPs from every NIC (the old loop kept only the last NIC's IPs)
+                            $publicIps = @()
+                            foreach ($nic in $nics) {
+                                $publicIps += @(az network nic show --ids $nic --query "ipConfigurations[].publicIPAddress.id" --output tsv)
+                            }
+                    
+                            Invoke-AzChecked "Deleting VM: $machineName" {
+                                az vm delete --resource-group $resourceGroup --name $machineName --yes
+                            }
+                    
+                            if ($osDisk) {
+                                Invoke-AzChecked "Deleting osDisk: $osDisk" {
+                                    az disk delete --resource-group $resourceGroup --name $osDisk --yes
+                                }
+                            }
+                    
+                            foreach ($dataDisk in $dataDisks) {
+                                if ($dataDisk) {
+                                    Invoke-AzChecked "Deleting dataDisk: $dataDisk" {
+                                        az disk delete --resource-group $resourceGroup --name $dataDisk --yes
+                                    }
+                                }
+                            }
+                    
+                            foreach ($nic in $nics) {
+                                Invoke-AzChecked "Deleting NIC: $nic" {
+                                    az network nic delete --ids $nic
+                                }
+                            }
+                    
+                            foreach ($publicIp in $publicIps) {
+                                if ($publicIp) {
+                                    Invoke-AzChecked "Deleting Public IP: $publicIp" {
+                                        az network public-ip delete --ids $publicIp
+                                    }
+                                }
+                            }
+                    
+                            Invoke-AzChecked "Deleting Network security group $nsgName" {
+                                az network nsg delete --resource-group $resourceGroup --name "$nsgName"
+                            }
+                        }
+                        else {
+                            Write-Output "Machine $machineName doesnt exist."
+                        }
+                    }
+                    else {
+                        Write-Output "Resource group $resourceGroup doesnt exist."
+                    }
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopusdeploy/worker-tools:6.6.8-ubuntu.24.04"
+            }
+        }
+    }
+
+    step "de-register-conjur-server-from-octopus" {
+        name = "De-register server from Octopus"
+        start_trigger = "StartWithPrevious"
+
+        action "de-register-server-from-octopus" {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+                    
+                    $OctopusAPIKey = $OctopusParameters["Global.Octopus.ApiKey"]
+                    $TargetName = $OctopusParameters["Infra.Azure.Websphere.Machine.Name"]
+                    $OctopusUrl = $OctopusParameters["Global.Octopus.ServerUrl"]
+                    $SpaceId = $OctopusParameters["Octopus.Space.Id"]
+                    
+                    Write-Host "Target Name: $TargetName"
+                    Write-Host "Octopus URL: $OctopusUrl"
+                    Write-Host "Space Id: $SpaceId"
+                    
+                    $header = New-Object "System.Collections.Generic.Dictionary[[String],[String]]"
+                    $header.Add("X-Octopus-ApiKey", $OctopusAPIKey)
+                    
+                    $baseApiUrl = "$OctopusUrl/api"
+                    $baseApiInformation = Invoke-RestMethod $baseApiUrl -Headers $header
+                    if ((Get-Member -InputObject $baseApiInformation.Links -Name "Spaces" -MemberType Properties) -ne $null)
+                    {
+                    	$baseApiUrl = "$baseApiUrl/$SpaceId"
+                    }
+                    
+                    $baseTargetUrl = "$baseApiUrl/machines"
+                    
+                    $targetListUrl = "$($baseTargetUrl)?skip=0&take=1000&partialName=$TargetName"
+                    Write-Host "Get a list of all machine using the URL $targetListUrl"
+                    
+                    $targetList = (Invoke-RestMethod $targetListUrl -Headers $header)
+                    
+                    foreach($target in $targetList.Items)
+                    {
+                        if ($target.Name -eq $TargetName)
+                        {
+                            $targetId = $target.Id
+                            $itemToDeleteEndPoint = "$baseTargetUrl/$targetId"
+                            try
+                            {        	
+                            	Write-Highlight "Deleting the machine $targetId because the name $($target.Name) matches.`n$itemToDeleteEndPoint"
+                            	$deleteResponse = (Invoke-RestMethod $itemToDeleteEndPoint -Headers $header -Method Delete)
+                                Write-Highlight "Successfully deleted machine $TargetName"
+                                Write-Host "Delete Response $deleteResponse"
+                            }
+                            catch
+                            {          	
+                            	$currentDate = Get-Date -Format "_MMddyyyy_HHmm"
+                            	$target.Name = "$($target.Name)-old$currentdate"
+                                $target.IsDisabled = $True
+                                
+                                $jsonRequest = $target | ConvertTo-Json
+                                            
+                                Write-Highlight "There was an error deleting the machine, renaming it to $($target.name) and disabling it"
+                              	Write-Host $_
+                                $machineResponse = Invoke-RestMethod $itemToDeleteEndPoint -Headers $header -Method PUT -Body $jsonRequest
+                            } 
+                            
+                            break
+                        }
+                    }
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "delete-matching-databases" {
+        name = "Delete matching databases"
+        start_trigger = "StartWithPrevious"
+
+        action {
+            action_type = "Octopus.AzurePowerShell"
+            properties = {
+                Octopus.Action.Azure.AccountId = "#{Infra.Azure.Account}"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    $resourceGroupName = $OctopusParameters["Infra.Azure.Shared.ResourceGroupName"]
+                    if ((az group exists --name $resourceGroupName) -eq $true)
+                    {
+                    	Write-Output "Resource group $resourceGroupName exists, deleting matching databases."
+                        $serverName = $OctopusParameters["Project.MySql.Server"]
+                        $envAbbr = $OctopusParameters["Global.Environment.Abbreviation"]
+                        # Get list of databases
+                        $databaseList = ((az mysql flexible-server db list --resource-group $resourceGroupName --server-name $serverName) | ConvertFrom-Json)
+                    
+                        # Filter list
+                        $databaseList = @($databaseList | Where-Object {$_.Name -like "*_$($envAbbr)_*"})
+                    
+                    	Write-Output "Found $($databaseList.Length) matching databases"
+                        
+                        # Loop through results
+                        foreach ($database in $databaseList)
+                        {
+                            Write-Output "Deleting database $($database.Name) ..."
+                            az mysql flexible-server db delete --database-name $database.Name --resource-group $resourceGroupName --server-name $serverName --yes #--debug
+                            Write-Output "Completed database deletion for $($database.Name)"
+                        }
+                        Write-Verbose "End AZ GroupExists check"
+                    }
+                    else {
+                    	Write-Output "Resource group $resourceGroupName doesnt exist, no databases to delete."
+                    }
+                    
+                    
+                    
+                    
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopusdeploy/worker-tools:6.6.8-ubuntu.24.04"
+            }
+        }
+    }
+}

@@ -1,0 +1,335 @@
+name = "♻️ CyberArk - Reset Conjur Server"
+default_guided_failure_mode = "EnvironmentDefault"
+description = <<-EOT
+        Resets the CyberArk Conjur Server
+        
+        _Run this runbook after the Server has been started following a VM `stop` command_
+        EOT
+environment_scope = "Specified"
+environments = ["production"]
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 3
+    type = "Count"
+}
+
+process {
+    step "stop-conjur-and-cleanup" {
+        name = "Stop Conjur and cleanup"
+        properties = {
+            Octopus.Action.TargetRoles = "conjur-server"
+        }
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.RunOnServer = "false"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    echo "##octopus[stderr-progress]"
+                    WorkingDir="$PWD"
+                    ConjurPackagePath=$(get_octopusvariable "Octopus.Action.Package[octo-conjur-quickstart].ExtractedPath")
+                    
+                    cd $ConjurPackagePath
+                    echo "PWD: $PWD"
+                    
+                    echo "Executing docker-compose down"
+                    docker-compose down && sudo docker rmi $(sudo docker images -q) -f
+                    
+                    echo "##octopus[stderr-default]"
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "Bash"
+            }
+            worker_pool_variable = ""
+
+            packages "octo-conjur-quickstart" {
+                acquisition_location = "Server"
+                feed = "octopus-server-built-in"
+                package_id = "octo-conjur-quickstart"
+                properties = {
+                    Extract = "True"
+                    Purpose = ""
+                    SelectionMode = "immediate"
+                }
+            }
+        }
+    }
+
+    step "pull-conjur-docker-images" {
+        name = "Pull conjur docker images"
+        properties = {
+            Octopus.Action.TargetRoles = "conjur-server"
+        }
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.RunOnServer = "false"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    isNotSet() {
+                        [ -z "${1}" ]
+                    }
+                    
+                    fail() { echo -e "${red}$*${reset}"; exit 1; }
+                    
+                    echo "##octopus[stderr-progress]"
+                    echo "Beginning Conjur configuration"
+                    
+                    WorkingDir="$PWD"
+                    ConjurPackagePath=$(get_octopusvariable "Octopus.Action.Package[octo-conjur-quickstart].ExtractedPath")
+                    
+                    cd $ConjurPackagePath
+                    echo "PWD: $PWD"
+                    
+                    echo "Executing docker-compose pull."
+                    docker-compose pull
+                    
+                    echo "Completed Conjur pre-pull"
+                    echo "##octopus[stderr-default]"
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "Bash"
+            }
+            worker_pool_variable = ""
+
+            packages "octo-conjur-quickstart" {
+                acquisition_location = "Server"
+                feed = "octopus-server-built-in"
+                package_id = "octo-conjur-quickstart"
+                properties = {
+                    Extract = "True"
+                    Purpose = ""
+                    SelectionMode = "immediate"
+                }
+            }
+        }
+    }
+
+    step "configure-conjur-instance" {
+        name = "Configure Conjur instance"
+        properties = {
+            Octopus.Action.TargetRoles = "conjur-server"
+        }
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.RunOnServer = "false"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    isNotSet() {
+                        [ -z "${1}" ]
+                    }
+                    
+                    fail() { echo -e "${red}$*${reset}"; exit 1; }
+                    
+                    echo "##octopus[stderr-progress]"
+                    echo "Beginning Conjur configuration"
+                    
+                    WorkingDir="$PWD"
+                    ConjurPackagePath=$(get_octopusvariable "Octopus.Action.Package[octo-conjur-quickstart].ExtractedPath")
+                    
+                    cd $ConjurPackagePath
+                    echo "PWD: $PWD"
+                    
+                    echo "Executing docker-compose pull."
+                    docker-compose pull > /dev/null 2>&1
+                    
+                    echo "Executing docker-compose stop"
+                    docker-compose stop > /dev/null 2>&1
+                    
+                    echo "Generating data-key"
+                    dataKey=$(docker-compose run --no-deps --rm conjur data-key generate)
+                    dataKeyPath="$WorkingDir/data_key"
+                    echo $dataKey > $dataKeyPath
+                    echo "Setting data_key as Output variable"
+                    set_octopusvariable "Conjur.DataKey" "$dataKey" -sensitive
+                    
+                    echo "exporting CONJUR_DATA_KEY"
+                    export CONJUR_DATA_KEY="$(< $WorkingDir/data_key)"
+                    
+                    echo "Executing docker-compose up -d"
+                    docker-compose up -d > /dev/null 2>&1
+                    
+                    # Give time for the container(s) to spin up
+                    sleep 15
+                    
+                    ConjurAccountName=$(get_octopusvariable "Conjur.Account.Name")
+                    ConjurAccountPassword=$(get_octopusvariable "Conjur.Account.Password")
+                    adminKeyPath="$WorkingDir/admin_key"
+                    echo $ConjurAccountPassword > $adminKeyPath
+                    
+                    echo "Creating conjur account."
+                    echo -n $ConjurAccountPassword | docker-compose exec -T conjur conjurctl account create --password-from-stdin --name $ConjurAccountName 
+                    
+                    FILE=/root/.conjurrc
+                    if [ -f "$FILE" ]; then
+                        echo "$FILE exists, removing"
+                        rm -f $FILE 
+                    fi
+                    
+                    echo "Executing docker-compose to connect conjur client to server (one-time)."
+                    docker-compose exec -T client conjur init -u conjur -a "$ConjurAccountName"
+                    
+                    # Wait a little more before trying to log in
+                    sleep 15
+                    
+                    echo "Logging in as admin."
+                    docker-compose exec -T client conjur authn login -u admin -p $ConjurAccountPassword
+                    
+                    echo "Loading OctoSecrets policy"
+                    octoSecretsDataPath="$WorkingDir/octosecrets_data"
+                    docker-compose exec -T client conjur policy load root policy/OctoSecrets.yml > "$octoSecretsDataPath"
+                    
+                    octoSecretsData="$(< $octoSecretsDataPath)"
+                    
+                    userAccount=$(get_octopusvariable "Conjur.User.FullName")
+                    echo "extracting user account API Key: $userAccount"
+                    userApiKey=$(echo "$octoSecretsData" | jq --arg userAccount "$userAccount" '.created_roles | .[$userAccount].api_key' -r)
+                    
+                    if isNotSet "${userApiKey}"; then
+                        fail "ERROR: user ApiKey not found."
+                    fi
+                    
+                    echo "Setting user API key as Output variable"
+                    set_octopusvariable "Conjur.RetrieveSecrets.User.ApiKey" "$userApiKey" -sensitive
+                    
+                    echo "extracting OctopusDeployer API Key"
+                    hostname=$(get_octopusvariable "Conjur.Host.FullName")
+                    OctopusDeployerApiKey=$(echo "$octoSecretsData" | jq --arg hostname "$hostname" '.created_roles | .[$hostname].api_key' -r)
+                    
+                    if isNotSet "${OctopusDeployerApiKey}"; then
+                        fail "ERROR: OctopusDeployer ApiKey not found."
+                    fi
+                    
+                    echo "Setting OctopusDeployerApiKey as Output variable"
+                    set_octopusvariable "Conjur.RetrieveSecrets.Host.ApiKey" "$OctopusDeployerApiKey" -sensitive
+                    
+                    echo "logging out as admin"
+                    docker-compose exec -T client conjur authn logout
+                    
+                    userAccountName=$(get_octopusvariable "Conjur.User.Account")
+                    echo "logging in as $userAccountName"
+                    docker-compose exec -T client conjur authn login -u $userAccountName -p $userApiKey
+                    
+                    echo "retrieving example secrets to store"
+                    exampleSecretUsername=$(get_octopusvariable "Conjur.Secrets.Example.Username")
+                    exampleSecretPassword=$(get_octopusvariable "Conjur.Secrets.Example.Password")
+                    
+                    echo "generating new random SSH key"
+                    ssh-keygen -t rsa -b 4096 -f conjur_octosecret_ssl_private_key -N '' <<< y
+                    exampleSecretSSHKey="$(< conjur_octosecret_ssl_private_key)"
+                    
+                    echo "storing secrets"
+                    docker-compose exec -T client conjur variable values add OctoSecrets/credentials/username ${exampleSecretUsername}
+                    docker-compose exec -T client conjur variable values add OctoSecrets/credentials/password ${exampleSecretPassword}
+                    docker-compose exec -T client conjur variable values add OctoSecrets/ssl/private_key "${exampleSecretSSHKey}"
+                    
+                    echo "Completed Conjur configuration!"
+                    echo "##octopus[stderr-default]"
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "Bash"
+            }
+            worker_pool_variable = ""
+
+            packages "octo-conjur-quickstart" {
+                acquisition_location = "Server"
+                feed = "octopus-server-built-in"
+                package_id = "octo-conjur-quickstart"
+                properties = {
+                    Extract = "True"
+                    Purpose = ""
+                    SelectionMode = "immediate"
+                }
+            }
+        }
+    }
+
+    step "save-conjur-data-key" {
+        name = "Save Conjur Data Key"
+
+        action {
+            properties = {
+                Octopus.Action.Template.Id = "ActionTemplates-2026"
+                Octopus.Action.Template.Version = "5"
+                StepTemplate_ApiKey = "#{Global.Octopus.ApiKey}"
+                StepTemplate_DeploymentStep = "Configure Conjur instance"
+                StepTemplate_IsSensitive = "True"
+                StepTemplate_VariableName = "Conjur.DataKey"
+                StepTemplate_VariableSetName = "CyberArk Conjur"
+                StepTemplate_VariableSetType = "library"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "save-conjur-host-key" {
+        name = "Save Conjur Host Key"
+
+        action {
+            properties = {
+                Octopus.Action.Template.Id = "ActionTemplates-2026"
+                Octopus.Action.Template.Version = "5"
+                StepTemplate_ApiKey = "#{Global.Octopus.ApiKey}"
+                StepTemplate_DeploymentStep = "Configure Conjur instance"
+                StepTemplate_IsSensitive = "True"
+                StepTemplate_VariableName = "Conjur.RetrieveSecrets.Host.ApiKey"
+                StepTemplate_VariableSetName = "CyberArk Conjur"
+                StepTemplate_VariableSetType = "library"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "save-conjur-user-key" {
+        name = "Save Conjur User Key"
+
+        action {
+            properties = {
+                Octopus.Action.Template.Id = "ActionTemplates-2026"
+                Octopus.Action.Template.Version = "5"
+                StepTemplate_ApiKey = "#{Global.Octopus.ApiKey}"
+                StepTemplate_DeploymentStep = "Configure Conjur instance"
+                StepTemplate_IsSensitive = "True"
+                StepTemplate_VariableName = "Conjur.RetrieveSecrets.User.ApiKey"
+                StepTemplate_VariableSetName = "CyberArk Conjur"
+                StepTemplate_VariableSetType = "library"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "create-project-release" {
+        name = "Create a project release"
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    export OCTOPUS_URL=$(get_octopusvariable "Global.Octopus.ServerUrl")
+                    export OCTOPUS_API_KEY=$(get_octopusvariable "Global.Octopus.ApiKey")
+                    
+                    space=$(get_octopusvariable "Octopus.Space.Id")
+                    project=$(get_octopusvariable "Octopus.Project.Id")
+                    gitref="refs/heads/main"
+                    channel="Default"
+                    
+                    octopus release create -s $space -p $project -c $channel -r $gitref -x --no-prompt
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "Bash"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopuslabs/workertools:latest"
+            }
+        }
+    }
+}

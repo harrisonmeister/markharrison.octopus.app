@@ -1,0 +1,57 @@
+name = "🧼 CyberArk - Clean conjur images"
+default_guided_failure_mode = "EnvironmentDefault"
+description = "Runs `docker-compose down` and removes the pulled images"
+environment_scope = "Specified"
+environments = ["production"]
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 3
+    type = "Count"
+}
+
+process {
+    step "stop-conjur-and-cleanup" {
+        name = "Stop Conjur and cleanup"
+        properties = {
+            Octopus.Action.TargetRoles = "conjur-server"
+        }
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.RunOnServer = "false"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    echo "##octopus[stderr-progress]"
+                    WorkingDir="$PWD"
+                    ConjurPackagePath=$(get_octopusvariable "Octopus.Action.Package[octo-conjur-quickstart].ExtractedPath")
+                    
+                    cd $ConjurPackagePath
+                    echo "PWD: $PWD"
+                    
+                    echo "Executing docker-compose down"
+                    docker-compose down && sudo docker rmi $(sudo docker images -q) -f
+                    
+                    echo "##octopus[stderr-default]"
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "Bash"
+            }
+            worker_pool_variable = ""
+
+            packages "octo-conjur-quickstart" {
+                acquisition_location = "Server"
+                feed = "octopus-server-built-in"
+                package_id = "octo-conjur-quickstart"
+                properties = {
+                    Extract = "True"
+                    Purpose = ""
+                    SelectionMode = "immediate"
+                }
+            }
+        }
+    }
+}

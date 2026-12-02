@@ -1,0 +1,61 @@
+name = "⏹️ Infra - Stop VMs"
+default_guided_failure_mode = "EnvironmentDefault"
+description = "Stops (and deallocates) the VMs associated with the demo"
+environment_scope = "Specified"
+environments = ["production"]
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 3
+    type = "Count"
+}
+
+process {
+    step "stop-and-deallocate-vms" {
+        name = "Stop and deallocate VMs"
+
+        action {
+            action_type = "Octopus.AzurePowerShell"
+            properties = {
+                Octopus.Action.Azure.AccountId = "#{Infra.Azure.Account}"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    Write-Host "##octopus[stderr-progress]"
+                    
+                    Write-Highlight "Stopping conjur server"
+                    az vm stop --resource-group $OctopusParameters["Infra.Azure.ResourceGroupName"] --name "conjur-secrets-p" --skip-shutdown --no-wait
+                    Write-Highlight "De-allocating conjur server"
+                    az vm deallocate --resource-group $OctopusParameters["Infra.Azure.ResourceGroupName"] --name "conjur-secrets-p" --no-wait
+                    
+                    Write-Highlight "Stopping dev websphere server"
+                    az vm stop --resource-group $OctopusParameters["Infra.Azure.ResourceGroupName"] --name "websphere-d" --skip-shutdown --no-wait
+                    Write-Highlight "De-allocating dev websphere server"
+                    az vm deallocate --resource-group $OctopusParameters["Infra.Azure.ResourceGroupName"] --name "websphere-d" --no-wait
+                    
+                    Write-Highlight "Stopping test websphere server"
+                    az vm stop --resource-group $OctopusParameters["Infra.Azure.ResourceGroupName"] --name "websphere-t" --skip-shutdown --no-wait 
+                    Write-Highlight "De-allocating test websphere server"
+                    az vm deallocate --resource-group $OctopusParameters["Infra.Azure.ResourceGroupName"] --name "websphere-t" --no-wait
+                    
+                    Write-Highlight "Stopping prod websphere server"
+                    az vm stop --resource-group $OctopusParameters["Infra.Azure.ResourceGroupName"] --name "websphere-p" --skip-shutdown --no-wait 
+                    Write-Highlight "De-allocating prod websphere server"
+                    az vm deallocate --resource-group $OctopusParameters["Infra.Azure.ResourceGroupName"] --name "websphere-p" --no-wait
+                    
+                    Write-Host "##octopus[stderr-default]"
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopusdeploy/worker-tools:6.6.8-ubuntu.24.04"
+            }
+        }
+    }
+}

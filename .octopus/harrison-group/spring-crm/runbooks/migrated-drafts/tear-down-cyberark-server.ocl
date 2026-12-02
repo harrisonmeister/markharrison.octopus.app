@@ -1,0 +1,144 @@
+name = "💥 CyberArk - Destroy Server"
+default_guided_failure_mode = "EnvironmentDefault"
+description = "Tears down the CyberArk Conjur server for the demo"
+environment_scope = "Specified"
+environments = ["production"]
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 3
+    type = "Count"
+}
+
+process {
+    step "delete-conjur-server" {
+        name = "Delete Conjur server"
+
+        action {
+            action_type = "Octopus.AzurePowerShell"
+            properties = {
+                Octopus.Action.Azure.AccountId = "#{Infra.Azure.Account}"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    $resourceGroup = $OctopusParameters["Infra.Azure.ResourceGroupName"]
+                    $machineName = $OctopusParameters["Conjur.Machine.Name"]
+                    $nsgName = $OctopusParameters["Infra.Azure.NetworkSecurityGroupName"]
+                    $osDisk = (az vm show --resource-group $resourceGroup --name $machineName --query "storageProfile.osDisk.name" --output tsv)
+                    $datadisks = @(az vm show --resource-group $resourceGroup --name $machineName --query "storageProfile.dataDisks[].name" --output tsv)
+                    $nics = @(az vm show --resource-group $resourceGroup --name $machineName --query "networkProfile.networkInterfaces[].id" --output tsv)
+                    foreach ($nic in $nics) {
+                        $publicIps = @(az network nic show --ids $nic --query "ipConfigurations[].publicIpAddress.id" --output tsv)
+                    }
+                    
+                    Write-Host "Deleting VM: $machineName"
+                    az vm delete --resource-group $resourceGroup --name $machineName --force-deletion none --yes
+                    
+                    if ($osDisk) { 
+                        Write-Host "Deleting osDisk: $osDisk"
+                        az disk delete --resource-group $resourceGroup --name $osDisk --yes
+                    }
+                    foreach ($datadisk in $Datadisks) {
+                        Write-Host "Deleting dataDisk: $datadisk"
+                        az disk delete --resource-group $resourceGroup --name $datadisk --yes
+                    }
+                    foreach ($nic in $nics) {
+                        Write-Host "Deleting NIC: $nic"
+                        az network nic delete --ids $nic
+                    }
+                    
+                    foreach ($publicIp in $publicIps) {
+                        Write-Host "Deleting Public IP: $publicIp"
+                        az network public-ip delete --ids $publicIp
+                    }
+                    
+                    Write-Host "Deleting Network security group $nsgName"
+                    az network nsg delete --resource-group $resourceGroup --name "$nsgName" 
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopusdeploy/worker-tools:6.6.8-ubuntu.24.04"
+            }
+        }
+    }
+
+    step "de-register-conjur-server-from-octopus" {
+        name = "De-register conjur server from Octopus"
+        start_trigger = "StartWithPrevious"
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+                    
+                    $OctopusAPIKey = $OctopusParameters["Global.Octopus.ApiKey"]
+                    $TargetName = $OctopusParameters["Conjur.Machine.Name"]
+                    $OctopusUrl = $OctopusParameters["Global.Octopus.ServerUrl"]
+                    $SpaceId = $OctopusParameters["Octopus.Space.Id"]
+                    
+                    Write-Host "Target Name: $TargetName"
+                    Write-Host "Octopus URL: $OctopusUrl"
+                    Write-Host "Space Id: $SpaceId"
+                    
+                    $header = New-Object "System.Collections.Generic.Dictionary[[String],[String]]"
+                    $header.Add("X-Octopus-ApiKey", $OctopusAPIKey)
+                    
+                    $baseApiUrl = "$OctopusUrl/api"
+                    $baseApiInformation = Invoke-RestMethod $baseApiUrl -Headers $header
+                    if ((Get-Member -InputObject $baseApiInformation.Links -Name "Spaces" -MemberType Properties) -ne $null)
+                    {
+                    	$baseApiUrl = "$baseApiUrl/$SpaceId"
+                    }
+                    
+                    $baseTargetUrl = "$baseApiUrl/machines"
+                    
+                    $targetListUrl = "$($baseTargetUrl)?skip=0&take=1000&partialName=$TargetName"
+                    Write-Host "Get a list of all machine using the URL $targetListUrl"
+                    
+                    $targetList = (Invoke-RestMethod $targetListUrl -Headers $header)
+                    
+                    foreach($target in $targetList.Items)
+                    {
+                        if ($target.Name -eq $TargetName)
+                        {
+                            $targetId = $target.Id
+                            $itemToDeleteEndPoint = "$baseTargetUrl/$targetId"
+                            try
+                            {        	
+                            	Write-Highlight "Deleting the machine $targetId because the name $($target.Name) matches.`n$itemToDeleteEndPoint"
+                            	$deleteResponse = (Invoke-RestMethod $itemToDeleteEndPoint -Headers $header -Method Delete)
+                                Write-Highlight "Successfully deleted machine $TargetName"
+                                Write-Host "Delete Response $deleteResponse"
+                            }
+                            catch
+                            {          	
+                            	$currentDate = Get-Date -Format "_MMddyyyy_HHmm"
+                            	$target.Name = "$($target.Name)-old$currentdate"
+                                $target.IsDisabled = $True
+                                
+                                $jsonRequest = $target | ConvertTo-Json
+                                            
+                                Write-Highlight "There was an error deleting the machine, renaming it to $($target.name) and disabling it"
+                              	Write-Host $_
+                                $machineResponse = Invoke-RestMethod $itemToDeleteEndPoint -Headers $header -Method PUT -Body $jsonRequest
+                            } 
+                            
+                            break
+                        }
+                    }
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+}

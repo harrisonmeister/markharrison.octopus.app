@@ -1,0 +1,492 @@
+name = "🧱 Infra - Build Project Infrastructure"
+default_guided_failure_mode = "EnvironmentDefault"
+description = <<-EOT
+        Builds the project infrastructure (e.g. websphere server) for the demo.
+        
+        _This runbook should be run for each environment_
+        EOT
+environment_scope = "FromProjectLifecycles"
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    quantity_to_keep = 3
+    type = "Count"
+}
+
+process {
+    step "create-resource-group" {
+        name = "Create Resource Group"
+
+        action {
+            action_type = "Octopus.AzurePowerShell"
+            properties = {
+                Octopus.Action.Azure.AccountId = "#{Infra.Azure.Account}"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    $resourceGroupName = $OctopusParameters["Infra.Azure.ResourceGroupName"]
+                    $resourceGroupLocation = "$($OctopusParameters["Infra.Azure.ResourceGroupLocation"])"
+                    if ((az group exists --name $resourceGroupName) -eq $false)
+                    {
+                    	Write-Output "Creating resource group $resourceGroupName in $resourceGroupLocation."
+                        az group create --location $resourceGroupLocation --name $resourceGroupName --tags "owner=mark.harrison" "keep=true"
+                    }
+                    else {
+                    	Write-Output "Resource group $resourceGroupName already exists in $resourceGroupLocation."
+                    }
+                    
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopusdeploy/worker-tools:6.6.8-ubuntu.24.04"
+            }
+        }
+    }
+
+    step "create-websphere-liberty-web-server" {
+        name = "Create WebSphere Liberty web server"
+
+        action {
+            action_type = "Octopus.AzureResourceGroup"
+            properties = {
+                Octopus.Action.Azure.AccountId = "#{Infra.Azure.Account}"
+                Octopus.Action.Azure.ResourceGroupDeploymentMode = "Incremental"
+                Octopus.Action.Azure.ResourceGroupName = "#{Infra.Azure.ResourceGroupName}"
+                Octopus.Action.Azure.ResourceGroupTemplate = <<-EOT
+                    {
+                    	"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+                    	"contentVersion": "1.0.0.0",
+                    	"parameters": {
+                    		"adminUsername": {
+                    			"type": "string",
+                    			"metadata": {
+                    				"description": "The name of the administrator of the new VM. Exclusion list: 'admin','administrator'"
+                    			}
+                    		},
+                    		"adminPassword": {
+                    			"type": "securestring",
+                    			"metadata": {
+                    				"description": "The password for the administrator account of the new VM"
+                    			}
+                    		},
+                    		"location": {
+                    			"type": "string",
+                    			"defaultValue": "[resourceGroup().location]",
+                    			"metadata": {
+                    				"description": "Location for all resources."
+                    			}
+                    		},
+                    		"webVmName": {
+                    			"type": "string",
+                    			"metadata": {
+                    				"description": "The name of the VM for the Web Server"
+                    			}
+                    		},
+                    		"webVmSize": {
+                    			"type": "string",
+                    			"metadata": {
+                    				"description": "The VM size for the Web Server VM"
+                    			}
+                    		},
+                    		"virtualNetworkName": {
+                    			"type": "string",
+                    			"metadata": {
+                    				"description": "VNET Name"
+                    			}
+                    		},
+                    		"virtualNetworkResourceGroup": {
+                    			"type": "string",
+                    			"metadata": {
+                    				"description": "Unused. Kept so existing Octopus parameter mappings still work. The VNET is created in this template's resource group."
+                    			}
+                    		},
+                    		"networkSecurityGroupName": {
+                    			"type": "string"
+                    		},
+                    		"networkSecurityGroupRules": {
+                    			"type": "array"
+                    		},
+                    		"addressPrefixes": {
+                    			"type": "array"
+                    		},
+                    		"subnets": {
+                    			"type": "array"
+                    		},
+                    		"subnet1Name": {
+                    			"type": "string",
+                    			"metadata": {
+                    				"description": "Name of the subnet inside the VNET"
+                    			}
+                    		},
+                    		"dnsLabelPrefix": {
+                    			"type": "string",
+                    			"metadata": {
+                    				"description": "DNS prefix for VM"
+                    			}
+                    		}
+                    	},
+                    	"variables": {
+                    		"publicIpWebName": "[concat(parameters('webVmName'),'Ip')]",
+                    		"nicwebName": "[concat(parameters('webVmName'),'Nic')]",
+                    		"subnet1Ref": "[resourceId('Microsoft.Network/virtualNetworks/subnets', parameters('virtualNetworkName'), parameters('subnet1Name'))]",
+                    		"tags": {
+                    			"Space": "#{Octopus.Space.Name}",
+                    			"Environment": "#{Octopus.Environment.Name}"
+                    		}
+                    	},
+                    	"resources": [
+                    		{
+                    			"type": "Microsoft.Network/publicIPAddresses",
+                    			"apiVersion": "2023-09-01",
+                    			"name": "[variables('publicIpWebName')]",
+                    			"location": "[parameters('location')]",
+                    			"tags": "[variables('tags')]",
+                    			"sku": {
+                    				"name": "Standard"
+                    			},
+                    			"properties": {
+                    				"publicIPAllocationMethod": "Static",
+                    				"dnsSettings": {
+                    					"domainNameLabel": "[parameters('dnsLabelPrefix')]"
+                    				}
+                    			}
+                    		},
+                    		{
+                    			"type": "Microsoft.Network/networkSecurityGroups",
+                    			"apiVersion": "2023-09-01",
+                    			"name": "[parameters('networkSecurityGroupName')]",
+                    			"location": "[parameters('location')]",
+                    			"tags": "[variables('tags')]",
+                    			"properties": {
+                    				"securityRules": "[parameters('networkSecurityGroupRules')]"
+                    			}
+                    		},
+                    		{
+                    			"type": "Microsoft.Network/virtualNetworks",
+                    			"apiVersion": "2023-09-01",
+                    			"name": "[parameters('virtualNetworkName')]",
+                    			"location": "[parameters('location')]",
+                    			"tags": "[variables('tags')]",
+                    			"properties": {
+                    				"addressSpace": {
+                    					"addressPrefixes": "[parameters('addressPrefixes')]"
+                    				},
+                    				"subnets": "[parameters('subnets')]"
+                    			}
+                    		},
+                    		{
+                    			"type": "Microsoft.Network/networkInterfaces",
+                    			"apiVersion": "2023-09-01",
+                    			"name": "[variables('nicwebName')]",
+                    			"location": "[parameters('location')]",
+                    			"tags": "[variables('tags')]",
+                    			"dependsOn": [
+                    				"[resourceId('Microsoft.Network/networkSecurityGroups', parameters('networkSecurityGroupName'))]",
+                    				"[resourceId('Microsoft.Network/publicIPAddresses', variables('publicIpWebName'))]",
+                    				"[resourceId('Microsoft.Network/virtualNetworks', parameters('virtualNetworkName'))]"
+                    			],
+                    			"properties": {
+                    				"networkSecurityGroup": {
+                    					"id": "[resourceId('Microsoft.Network/networkSecurityGroups', parameters('networkSecurityGroupName'))]"
+                    				},
+                    				"ipConfigurations": [
+                    					{
+                    						"name": "ipconfig1",
+                    						"properties": {
+                    							"privateIPAllocationMethod": "Dynamic",
+                    							"publicIPAddress": {
+                    								"id": "[resourceId('Microsoft.Network/publicIPAddresses', variables('publicIpWebName'))]"
+                    							},
+                    							"subnet": {
+                    								"id": "[variables('subnet1Ref')]"
+                    							}
+                    						}
+                    					}
+                    				]
+                    			}
+                    		},
+                    		{
+                    			"type": "Microsoft.Compute/virtualMachines",
+                    			"apiVersion": "2024-07-01",
+                    			"name": "[parameters('webVmName')]",
+                    			"location": "[parameters('location')]",
+                    			"tags": "[variables('tags')]",
+                    			"dependsOn": [
+                    				"[resourceId('Microsoft.Network/networkInterfaces', variables('nicwebName'))]"
+                    			],
+                    			"properties": {
+                    				"hardwareProfile": {
+                    					"vmSize": "[parameters('webVmSize')]"
+                    				},
+                    				"osProfile": {
+                    					"computerName": "[parameters('webVmName')]",
+                    					"adminUsername": "[parameters('adminUsername')]",
+                    					"adminPassword": "[parameters('adminPassword')]"
+                    				},
+                    				"storageProfile": {
+                    					"imageReference": {
+                    						"publisher": "MicrosoftWindowsServer",
+                    						"offer": "WindowsServer",
+                    						"sku": "2022-Datacenter",
+                    						"version": "latest"
+                    					},
+                    					"osDisk": {
+                    						"createOption": "FromImage",
+                    						"managedDisk": {
+                    							"storageAccountType": "StandardSSD_LRS"
+                    						}
+                    					}
+                    				},
+                    				"networkProfile": {
+                    					"networkInterfaces": [
+                    						{
+                    							"id": "[resourceId('Microsoft.Network/networkInterfaces', variables('nicwebName'))]"
+                    						}
+                    					]
+                    				}
+                    			}
+                    		},
+                    		{
+                    			"type": "Microsoft.Compute/virtualMachines/extensions",
+                    			"apiVersion": "2025-04-01",
+                    			"name": "[concat(parameters('webVmName'), '/CustomScriptExtension')]",
+                    			"location": "[parameters('location')]",
+                    			"tags": "[variables('tags')]",
+                    			"dependsOn": [
+                    				"[resourceId('Microsoft.Compute/virtualMachines', parameters('webVmName'))]"
+                    			],
+                    			"properties": {
+                    				"publisher": "Microsoft.Compute",
+                    				"type": "CustomScriptExtension",
+                    				"typeHandlerVersion": "1.10",
+                    				"autoUpgradeMinorVersion": true,
+                    				"forceUpdateTag": "#{Octopus.Deployment.Id}",
+                    				"settings": {
+                    					"fileUris": [
+                    						"#{Project.CustomScript.Uri}"
+                    					]
+                    				},
+                    				"protectedSettings": {
+                    					"commandToExecute": "powershell -ExecutionPolicy Unrestricted -File BootstrapTentacleAndRunChocoPolling.ps1 -octopusServerThumbprint \"#{Global.Octopus.ServerThumbprint}\" -instanceName \"#{Octopus.Environment.Name}\" -chocolateyAppList \"#{Project.Chocolatey.Apps}\" -dismAppList \"#{Project.Dism.Apps}\" -octopusServerUrl \"#{Global.Octopus.ServerUrl}\" -apiKey \"#{Global.Octopus.ApiKey}\" -environmentList \"#{Project.Environment.List}\" -roleList \"#{Project.VM.Role.List}\" -spaceName \"#{Octopus.Space.Name}\" -publicHostName \"#{Infra.Azure.Websphere.Machine.Name}.#{Infra.Azure.ResourceGroupLocation}.cloudapp.azure.com\" -name \"#{Infra.Azure.Websphere.Machine.Name}\" -firewallRuleList \"#{Project.Firewall.Rules}\" -rebootComputer \"False\"#{if Project.VM.Reboot} & shutdown /r /t 120#{/if}"
+                    				}
+                    			}
+                    		}
+                    	],
+                    	"outputs": {
+                    		"vmNetworkInterfaces": {
+                    			"type": "object",
+                    			"value": "[reference(resourceId('Microsoft.Network/publicIPAddresses', variables('publicIpWebName')))]"
+                    		}
+                    	}
+                    }
+                    EOT
+                Octopus.Action.Azure.ResourceGroupTemplateParameters = "{\"adminUsername\":{\"value\":\"#{Infra.Azure.VM.Username}\"},\"adminPassword\":{\"value\":\"#{Infra.Azure.VM.Password}\"},\"location\":{\"value\":\"#{Infra.Azure.ResourceGroupLocation}\"},\"webVmName\":{\"value\":\"#{Infra.Azure.Websphere.Machine.Name}\"},\"webVmSize\":{\"value\":\"Standard_B2s\"},\"virtualNetworkName\":{\"value\":\"websphere\"},\"virtualNetworkResourceGroup\":{\"value\":\"#{Infra.Azure.ResourceGroupName}\"},\"networkSecurityGroupName\":{\"value\":\"#{Global.Environment.Prefix}websphere\"},\"networkSecurityGroupRules\":{\"value\":[{\"name\":\"WebSphere\",\"properties\":{\"priority\":300,\"protocol\":\"TCP\",\"access\":\"Allow\",\"direction\":\"Inbound\",\"sourceAddressPrefix\":\"*\",\"sourcePortRange\":\"*\",\"destinationAddressPrefix\":\"*\",\"destinationPortRange\":\"9080\"}},{\"name\":\"Octopus_Tentacle\",\"properties\":{\"priority\":400,\"protocol\":\"TCP\",\"access\":\"Allow\",\"direction\":\"Inbound\",\"sourceAddressPrefix\":\"*\",\"sourcePortRange\":\"*\",\"destinationAddressPrefix\":\"*\",\"destinationPortRange\":\"10933\"}}]},\"addressPrefixes\":{\"value\":\"#{Infra.Azure.Address.Prefixes}\"},\"subnets\":{\"value\":[{\"name\":\"websphere\",\"properties\":{\"addressPrefix\":\"172.16.0.0/24\"}}]},\"subnet1Name\":{\"value\":\"websphere\"},\"dnsLabelPrefix\":{\"value\":\"#{Infra.Azure.Websphere.Machine.Name}\"}}"
+                Octopus.Action.Azure.TemplateSource = "Inline"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopusdeploy/worker-tools:6.6.8-ubuntu.24.04"
+            }
+        }
+    }
+
+    step "health-check" {
+        name = "Health Check"
+        properties = {
+            Octopus.Action.TargetRoles = "springcrm-web"
+        }
+
+        action {
+            action_type = "Octopus.HealthCheck"
+            properties = {
+                Octopus.Action.HealthCheck.ErrorHandling = "TreatExceptionsAsErrors"
+                Octopus.Action.HealthCheck.IncludeMachinesInDeployment = "IncludeCheckedMachines"
+                Octopus.Action.HealthCheck.Type = "ConnectionTest"
+            }
+        }
+    }
+
+    step "add-java-to-path" {
+        name = "Add Java to PATH"
+        properties = {
+            Octopus.Action.TargetRoles = "springcrm-web"
+        }
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.RunOnServer = "false"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    # Set variable value
+                    $javaFolder = (Get-ChildItem -Path "C:\Program Files\OpenJDK")
+                    
+                    # Display path
+                    Write-Host "Java is installed in $($javaFolder.FullName)"
+                    
+                    # Add to path variable
+                    $currentPath = (Get-ItemProperty -Path 'Registry::HKEY_LOCAL_MACHINE\System\CurrentControlSet\Control\Session Manager\Environment' -Name PATH).path
+                    $currentPath += ";$($javaFolder.FullName)\bin"
+                    
+                    # Make it permanent
+                    Set-ItemProperty -Path 'Registry::HKEY_LOCAL_MACHINE\System\CurrentControlSet\Control\Session Manager\Environment' -Name PATH -Value $currentPath
+                    
+                    # Add new JAVA_HOME system environment variable
+                    [Environment]::SetEnvironmentVariable("JAVA_HOME", "$($javaFolder.FullName)")
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+            }
+            worker_pool_variable = ""
+        }
+    }
+
+    step "connect-tenants-to-websphere-server" {
+        name = "Connect tenants to Websphere server"
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    $ErrorActionPreference = "Continue";
+                    
+                    # Define working variables
+                    $octopusURL = $OctopusParameters["Global.Octopus.ServerUrl"]
+                    $octopusAPIKey = $OctopusParameters["Global.Octopus.ApiKey"]
+                    $header = @{ "X-Octopus-ApiKey" = $octopusAPIKey }
+                    $spaceName = $OctopusParameters["Octopus.Space.Name"]
+                    
+                    # Target tenant deployment participation - select either "Tenanted" or "TenantedOrUntenanted"
+                    $tenantedDeploymentParticipation = "Tenanted"
+                    $machineNames = @($OctopusParameters["Infra.Azure.Websphere.Machine.Name"])
+                    $tenantNames = @("-Internal-", "Getafe Hive", "Valencia Logistics", "Zaragoza Logistics")
+                    
+                    # Get space
+                    $space = (Invoke-RestMethod -Method Get -Uri "$octopusURL/api/spaces/all" -Headers $header) | Where-Object { $_.Name -eq $spaceName }
+                    
+                    # Get machines
+                    $allMachines = (Invoke-RestMethod -Method Get -Uri "$octopusURL/api/$($space.Id)/machines/all" -Headers $header)
+                    
+                    # Get tenants
+                    $allTenants = (Invoke-RestMethod -Method Get -Uri "$octopusUrl/api/$($space.Id)/tenants/all" -Headers $header)
+                    
+                    foreach ($machineName in $machineNames) {
+                        
+                        # Get machine
+                        $machine = $allMachines | Where-Object { $_.Name -eq $machineName }
+                    
+                        # Update tenanted deployment participation
+                        $machine.TenantedDeploymentParticipation = $tenantedDeploymentParticipation
+                    
+                        foreach ($tenantName in $tenantNames) {
+                            # Exchange tenant name for tenant ID
+                            $tenant = $allTenants | Where-Object { $_.name -eq $tenantName }
+                    
+                            # Associate tenant ID to deployment target
+                            $machine.TenantIds += ($tenant.Id)
+                        }
+                    
+                        Invoke-RestMethod -Method Put -Uri "$octopusURL/api/$($space.Id)/machines/$($machine.Id)" -Body ($machine | ConvertTo-Json -Depth 10) -Headers $header
+                    }
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+
+    step "create-spring-crm-application-server" {
+        name = "Create spring-crm application server"
+        properties = {
+            Octopus.Action.TargetRoles = "springcrm-web"
+        }
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.RunOnServer = "false"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    # Set Location to the server install
+                    Set-Location -Path "C:\ProgramData\chocolatey\lib\was-liberty-java-ee8-web-profile\wlp\bin"
+                    
+                    # Set variable value
+                    $javaFolder = (Get-ChildItem -Path "C:\Program Files\OpenJDK")
+                    
+                    # Add to path variable
+                    $env:PATH += ";$($javaFolder.FullName)\bin"
+                    
+                    # Create the server
+                    Write-Host "Creating server #{Project.WebSphere.Server.Name}"
+                    & .\server @("create", "#{Project.WebSphere.Server.Name}")
+                    
+                    # Create the Windows Service
+                    Write-Host "Creating #{Project.WebSphere.Server.Name} as a Windows Service"
+                    & .\server @("registerWinService", "#{Project.WebSphere.Server.Name}")
+                    
+                    # Update the XML to allow remote access
+                    Write-Host "Updating server.xml file"
+                    [xml]$serverConfig = Get-Content -Path "C:\ProgramData\chocolatey\lib\was-liberty-java-ee8-web-profile\wlp\usr\servers\#{Project.WebSphere.Server.Name}\server.xml"
+                    
+                    # Get the specific node to manipulate
+                    $endpoint = $serverConfig.SelectSingleNode("//server/httpEndpoint")
+                    
+                    # Create new attribute
+                    $hostAttribute = $serverConfig.CreateAttribute("host")
+                    $hostAttribute.Value = "*"
+                    
+                    # Add to node
+                    $endpoint.Attributes.Append($hostAttribute)
+                    
+                    # Save xml file
+                    Write-Host "Saving updates to server.xml"
+                    $serverConfig.Save("C:\ProgramData\chocolatey\lib\was-liberty-java-ee8-web-profile\wlp\usr\servers\#{Project.WebSphere.Server.Name}\server.xml")
+                    
+                    # Start server service
+                    #& .\server @("startWinService", "#{Project.WebSphere.Server.Name}")
+                    
+                    # Change to automatic startup
+                    Write-Host "Setting #{Project.WebSphere.Server.Name} service startup type to Automatic"
+                    Set-Service -Name "#{Project.WebSphere.Server.Name}" -StartupType Automatic
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+            }
+            worker_pool_variable = ""
+        }
+    }
+
+    step "reboot-machine" {
+        name = "Reboot machine"
+
+        action {
+            action_type = "Octopus.AzurePowerShell"
+            properties = {
+                Octopus.Action.Azure.AccountId = "#{Infra.Azure.Account}"
+                Octopus.Action.Script.ScriptBody = <<-EOT
+                    # Restart
+                    az vm restart --resource-group $OctopusParameters["Infra.Azure.ResourceGroupName"] --name $OctopusParameters["Infra.Azure.Websphere.Machine.Name"]
+                    EOT
+                Octopus.Action.Script.ScriptSource = "Inline"
+                Octopus.Action.Script.Syntax = "PowerShell"
+                OctopusUseBundledTooling = "False"
+            }
+            worker_pool = "hosted-ubuntu"
+
+            container {
+                feed = "docker-hub"
+                image = "octopusdeploy/worker-tools:6.6.8-ubuntu.24.04"
+            }
+        }
+    }
+}
