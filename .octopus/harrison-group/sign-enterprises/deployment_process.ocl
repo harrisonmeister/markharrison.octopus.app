@@ -16,7 +16,7 @@ step "manual-intervention-required" {
 step "create-digitalsign-lb" {
     name = "Create DigitalSign Deployment"
     properties = {
-        Octopus.Action.TargetRoles = "demo-tenants-k8s-cluster"
+        Octopus.Action.TargetRoles = "demo-k8s-cluster"
     }
 
     action "create-digitalsign-deployment" {
