@@ -131,7 +131,7 @@ step "deploy-trading-site" {
             AppPoolCheckRetries = "20"
             AppPoolName = "#{OctoFX.TradingSite.AppPoolName}"
             Octopus.Action.RunOnServer = "false"
-            Octopus.Action.Template.Id = "ActionTemplates-6101"
+            Octopus.Action.Template.Id = "ActionTemplates-1943"
             Octopus.Action.Template.Version = "6"
         }
         worker_pool_variable = ""
@@ -182,7 +182,7 @@ step "deploy-trading-site" {
         properties = {
             AppPoolName = "#{OctoFX.TradingSite.AppPoolName}"
             Octopus.Action.RunOnServer = "false"
-            Octopus.Action.Template.Id = "ActionTemplates-6102"
+            Octopus.Action.Template.Id = "ActionTemplates-1945"
             Octopus.Action.Template.Version = "4"
         }
         worker_pool_variable = ""
