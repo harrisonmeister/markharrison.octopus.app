@@ -9,7 +9,7 @@ process_template "update-aetherflow-kustomize-image-tag" {
     }
 
     parameter "Template.Slack.Webhook" {
-        value = "#{Project.Slack.Webhook}"
+        value = "#{Notification.Slack.Webhook}"
     }
 
     parameter "Template.WorkerPool" {
