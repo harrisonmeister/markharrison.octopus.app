@@ -64,14 +64,14 @@ step "kustomize" {
         properties = {
             Octopus.Action.GitRepository.Source = "External"
             Octopus.Action.Kubernetes.DeploymentTimeout = "360"
-            Octopus.Action.Kubernetes.Kustomize.OverlayPath = "k8s/kustomize/overlays/#{Octopus.Environment.Name}"
+            Octopus.Action.Kubernetes.Kustomize.OverlayPath = "kustomize/octopetshop/overlays/#{Octopus.Environment.Name}"
             Octopus.Action.Kubernetes.ResourceStatusCheck = "False"
             Octopus.Action.Kubernetes.ServerSideApply.Enabled = "True"
             Octopus.Action.Kubernetes.ServerSideApply.ForceConflicts = "False"
             Octopus.Action.Kubernetes.WaitForJobs = "False"
             Octopus.Action.KubernetesContainers.DeploymentWait = "NoWait"
             Octopus.Action.Script.ScriptSource = "GitRepository"
-            Octopus.Action.SubstituteInFiles.TargetFiles = "k8s/kustomize/base/kustomization.yaml"
+            Octopus.Action.SubstituteInFiles.TargetFiles = "kustomize/octopetshop/base/kustomization.yaml"
             OctopusUseBundledTooling = "False"
         }
         worker_pool = "hosted-ubuntu"
@@ -82,10 +82,10 @@ step "kustomize" {
         }
 
         git_dependencies {
-            default_branch = "master"
-            git_credential_id = "GitCredentials-175"
+            default_branch = "main"
+            git_credential_id = "GitCredentials-178"
             git_credential_type = "Library"
-            repository_uri = "https://github.com/OctopusSamples/OctoPetShop.git"
+            repository_uri = "https://github.com/harrisonmeister/kubernetes-apps.git"
         }
 
         packages "octopetshop-web" {
