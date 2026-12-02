@@ -128,12 +128,6 @@ variable "OctoPetShop.WorkerPool.AWS" {
     value "aws-worker-pool" {}
 }
 
-variable "OctoPetShop.WorkerPool.Azure" {
-    type = "WorkerPool"
-
-    value "azure-worker-pool" {}
-}
-
 variable "Octopus.Aws.Regions" {
     value "us-east-2" {
         action = ["create-web-app-service-aws-discovery"]
@@ -147,4 +141,10 @@ variable "Octopus.Azure.Account" {
     value "octopus-demos-and-support" {
         action = ["create-web-app-service-azure-discovery"]
     }
+}
+
+variable "OctoPetShop.WorkerPool.Azure" {
+    type = "WorkerPool"
+
+    value "hosted-ubuntu" {}
 }
