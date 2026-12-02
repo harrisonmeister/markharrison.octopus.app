@@ -1,0 +1,27 @@
+parameter "ProjectTemplate.WorkerPool" {
+    value = "WorkerPools-830"
+}
+
+parameter "ProjectTemplate.Kubernetes.TargetTags" {
+    value = "demo-k8s-cluster"
+}
+
+parameter "ProjectTemplate.Approval.Environments" {
+    value = "Environments-5496"
+}
+
+parameter "ProjectTemplate.Kubernetes.GitFilePaths" {
+    value = "manifests/smiling-starfish/*"
+}
+
+parameter "ProjectTemplate.Lifecycle.DevEnvs" {
+    value = "Environments-5486"
+}
+
+parameter "ProjectTemplate.Lifecycle.TestEnvs" {
+    value = "Environments-5487"
+}
+
+parameter "ProjectTemplate.Lifecycle.ProdEnvs" {
+    value = "Environments-5488"
+}
