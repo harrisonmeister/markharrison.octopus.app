@@ -8,15 +8,15 @@ This scenario uses that to keep an eye on access to the instance. When something
 
 ## The moving parts
 
-All of it lives in the **Group infrastructure** project in the harrison-group space.
+All of it lives in the **Group infrastructure** project in the harrison-group space, and both runbooks run in the **Sync** environment.
 
 | Part | What it does |
 |---|---|
 | **Rotate CI service account API key** (runbook) | Gives the `svc-demo-ci` service account a new API key and deletes its older ones, keeping the newest two. It stands in for the routine credential rotation a platform team would run. |
-| Scheduled trigger on the rotation runbook | Runs the rotation every 30 minutes, 08:00 to 17:30 London time, on Mondays, Thursdays and Fridays. This keeps a steady trickle of audit events coming without filling the task list every day. |
+| **Rotate CI key (Mon, Thu, Fri)** (scheduled trigger) | Runs the rotation every 30 minutes, 08:00 to 17:30 London time, on Mondays, Thursdays and Fridays. This keeps a steady trickle of audit events coming without filling the task list every day. |
 | **Access audit: API keys** (subscription) | Watches for *Document modified* events on users. Generating an API key is audited as a change to the user that owns it, so every rotation sets this off. |
 | **Access audit: rejected webhook calls** (subscription) | Watches for *Webhook trigger rejected* events. Octopus logs one whenever someone calls a webhook trigger with a wrong or missing secret, along with the caller's IP address and user agent. |
-| Webhook trigger on the digest runbook | The endpoint both subscriptions call, protected by a shared secret in the `X-Octopus-Webhook-Secret` header. |
+| **Access audit digest** (webhook trigger) | The endpoint both subscriptions call, protected by a shared secret in the `X-Octopus-Webhook-Secret` header. |
 | **Access audit digest** (runbook) | Prints the event that set it off, then reads the audit log and reports on sign-ins, rejected webhook calls, OIDC token exchanges, and changes to users, teams, roles and API keys. Anything unusual is raised as a warning. |
 
 ## What happens
