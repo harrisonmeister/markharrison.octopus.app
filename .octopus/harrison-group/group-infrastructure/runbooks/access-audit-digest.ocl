@@ -1,0 +1,15 @@
+name = "Access audit digest"
+cancel_queued_tasks = true
+cancel_running_tasks = true
+default_guided_failure_mode = "EnvironmentDefault"
+description = "Started by the Access audit subscriptions through a webhook trigger. Prints the audit event that fired it, followed by a digest of the last 24 hours: who signed in, webhook calls rejected for a bad secret, and changes to users, teams and API keys. Flags anything worth a look. Run it by hand to see the digest without a triggering event."
+
+connectivity_policy {
+    allow_deployments_to_no_targets = true
+}
+
+run_retention_policy {
+    type = "Default"
+}
+
+process {}
