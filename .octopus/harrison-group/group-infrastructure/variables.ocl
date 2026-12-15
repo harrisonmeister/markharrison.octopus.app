@@ -97,3 +97,7 @@ variable "Project.Vm.LinuxTentacleInstance" {
 variable "Project.Vm.LinkedTargets" {
     value "retail-pos-api-1,retail-pos-api-2" {}
 }
+
+variable "Project.KeyRotation.ServiceAccount" {
+    value "svc-demo-ci" {}
+}
