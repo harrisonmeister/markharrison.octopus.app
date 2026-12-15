@@ -101,3 +101,7 @@ variable "Project.Vm.LinkedTargets" {
 variable "Project.KeyRotation.ServiceAccount" {
     value "svc-demo-ci" {}
 }
+
+variable "Project.KeyRotation.KeyLifetimeMinutes" {
+    value "30" {}
+}
