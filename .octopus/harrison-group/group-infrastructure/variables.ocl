@@ -103,5 +103,5 @@ variable "Project.KeyRotation.ServiceAccount" {
 }
 
 variable "Project.KeyRotation.KeyLifetimeMinutes" {
-    value "30" {}
+    value "90" {}
 }
