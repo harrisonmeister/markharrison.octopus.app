@@ -14,4 +14,18 @@ run_retention_policy {
     type = "Default"
 }
 
-process {}
+process {
+    step "access-audit-digest" {
+        name = "Access audit digest"
+
+        action {
+            action_type = "Octopus.Script"
+            properties = {
+                Octopus.Action.GitRepository.Source = "Project"
+                Octopus.Action.Script.ScriptFileName = "scripts/access-audit-digest.ps1"
+                Octopus.Action.Script.ScriptSource = "GitRepository"
+            }
+            worker_pool = "hosted-ubuntu"
+        }
+    }
+}
