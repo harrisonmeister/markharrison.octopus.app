@@ -106,6 +106,17 @@ do {
 } while ($page.Items.Count -eq 100 -and $skip -lt 1000)
 if ($skip -ge 1000) { Write-Warning "More than 1,000 events in the last $lookbackHours hours. Only the newest 1,000 are summarised." }
 
+# Rejected webhook calls are audited in the space, not at system level, so the read above misses
+# them. Ask for that one category in this space rather than reading every deployment and runbook run.
+$spaceId = $OctopusParameters["Octopus.Space.Id"]
+try {
+    $spaceEvents = (Invoke-RestMethod -Uri "$server/api/events?spaces=$spaceId&eventCategories=WebhookTriggerRejected&from=$from&take=200" -Headers $headers).Items
+    $seen = @{}; $events | ForEach-Object { $seen[$_.Id] = $true }
+    $spaceEvents | Where-Object { -not $seen.ContainsKey($_.Id) } | ForEach-Object { $events.Add($_) }
+} catch {
+    Write-Warning "Couldn't read rejected webhook calls in $spaceId. The OIDC service account needs EventView in this space. $($_.ErrorDetails.Message)"
+}
+
 $logins   = @($events | Where-Object { $_.Category -like "Login*" })
 # Webhook calls Octopus turned away (wrong or missing secret). The docs say these are audited with
 # the caller's IP but don't name the category, so match on the category or the message.
