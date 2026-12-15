@@ -3,7 +3,7 @@
 This follows the pattern in Ben Pearce's "features to solutions" post. Octopus raises an audit event, a subscription posts it to a runbook's webhook trigger, and the runbook does something useful with it.
 
 ```
-Scheduled trigger (weekdays, every 30 min, 08:00 to 17:30 London)
+Scheduled trigger (Mon, Thu, Fri, every 30 min, 08:00 to 17:30 London)
   -> Rotate CI service account API key   (rotate-service-account-key.ps1)
        -> audit event: API key created
   + anyone calling the webhook with a wrong or missing secret
@@ -48,10 +48,10 @@ Run each once by hand before wiring anything up. The digest prints "No webhook b
 Group infrastructure > Runbook Triggers > Create trigger > **Scheduled**:
 
 - Runbook: Rotate CI service account API key
-- Schedule: Cron expression `0 0/30 8-17 * * Mon-Fri`
+- Schedule: Cron expression `0 0/30 8-17 * * Mon,Thu,Fri`
 - Time zone: London
 
-That works out at 20 runs a day on weekdays and nothing overnight or at weekends. Each key lasts 50 minutes, so during working hours there's always a valid key, with about 20 minutes of overlap between the old one and the new one. Outside those hours svc-demo-ci has no working key, which suits a demo. Octopus won't create a key that outlives the credential creating it, and the OIDC access token lasts about an hour, so longer-lived keys aren't possible with this setup.
+That works out at 20 runs a day on Mondays, Thursdays and Fridays (60 a week), and nothing on other days, overnight or at weekends. Each key lasts 50 minutes, so during those hours there's always a valid key, with about 20 minutes of overlap between the old one and the new one. Outside those hours svc-demo-ci has no working key, which suits a demo. Octopus won't create a key that outlives the credential creating it, and the OIDC access token lasts about an hour, so longer-lived keys aren't possible with this setup.
 
 ## 5. Webhook trigger
 
