@@ -80,10 +80,10 @@ Then open **Configuration > Audit**, filter to the last hour, and note the event
 
 Create two subscriptions in the space, both with a **webhook** destination: the trigger's endpoint URL, with header `X-Octopus-Webhook-Secret` set to the real secret.
 
-1. **Access audit: API keys**. The event category and document type you noted for API key creation. Leave out the delete event, or every rotation runs the digest twice.
+1. **Access audit: API keys**. Event category **Modified**, with the document type you noted (the user document). A new API key is audited as "User API key ... was generated", which is a *Modified* event on the user. Leave out **Deleted**, or every rotation runs the digest twice.
 2. **Access audit: rejected webhook calls**. The event category you noted for the rejected call.
 
-Keep sign-in events out of both. **Login succeeded** in particular would loop: the digest runbook signs in to Octopus itself, so a login subscription could call the digest again and again. The webhook rate limit (60 burst, then 1 a second) would slow that down without stopping it. Subscription 2 is safe because the subscription itself calls the webhook with the real secret.
+**Never add Created to either subscription.** Every OIDC token exchange is audited as a *Created* event ("OIDC token exchanged for access token..."), and the digest runbook does one each time it runs. A subscription on Created would call the digest, which would raise another Created event, and so on. Keep sign-in events out too. **Login succeeded** in particular would loop: the digest runbook signs in to Octopus itself, so a login subscription could call the digest again and again. The webhook rate limit (60 burst, then 1 a second) would slow that down without stopping it. Subscription 2 is safe because the subscription itself calls the webhook with the real secret.
 
 ## 7. Demo it
 
@@ -97,7 +97,7 @@ On Octopus Cloud, people sign in through Octopus ID, so a wrong password is turn
 I couldn't test these against a live instance. Each one fails loudly if it's wrong.
 
 - That a space subscription receives system-level events such as API key events.
-- The exact categories and document types for API key creation and for a rejected webhook call (step 6 handles this by looking first).
+- The exact category for a rejected webhook call (step 6 handles this by looking first). API key creation is confirmed as Modified.
 - That the rejected webhook call's audit message mentions "webhook" and a word like "unauthorized" or "invalid". The digest matches on that because the docs don't name the category. If the call shows up in Audit but not under "Rejected webhook calls", send me the message text and I'll tighten the match.
 - That `UserEdit` is enough to manage another user's API keys. If the rotation gets a 403, the role needs more, and the System manager role is the quick test.
 - That `/api/events` takes `includeSystem=true` as written. If the digest shows no sign-ins even though you've signed in today, that parameter is the first thing to look at.

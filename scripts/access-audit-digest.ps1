@@ -8,7 +8,8 @@
 #   - sign-ins: successful logins per user, failed and banned logins with their IP addresses
 #     (on Octopus Cloud, failed sign-ins are handled by Octopus ID, so expect that list to be empty)
 #   - webhook calls Octopus rejected for a wrong or missing secret, with the caller's IP
-#   - changes to users, teams and API keys, and who made them
+#   - OIDC token exchanges, counted per service account, identity and space
+#   - changes to users, teams, roles and API keys, and who made them
 #   - warnings for rejected webhook calls, repeated failed logins and sign-ins outside working hours
 # Nothing is sent anywhere else. Run it by hand (no webhook body) to get the digest on its own.
 #
@@ -112,8 +113,11 @@ $rejected = @($events | Where-Object {
     "$($_.Category)" -match 'Webhook' -or
     ("$($_.Message)" -match 'webhook' -and "$($_.Message)" -match 'unauthori[sz]ed|invalid|incorrect|missing|denied|reject|fail')
 })
+# OIDC token exchanges are audited as "Created" events. Summarise them on their own rather than
+# listing each one as a change.
+$oidc     = @($events | Where-Object { "$($_.Message)" -match '^OIDC token exchanged' })
 $identity = @($events | Where-Object {
-    $_.Category -notlike "Login*" -and
+    $_.Category -notlike "Login*" -and "$($_.Message)" -notmatch '^OIDC token exchanged' -and
     (@($_.RelatedDocumentIds) -match '^(Users|Teams|ApiKeys|ScopedUserRoles|UserRoles)-').Count -gt 0
 })
 
@@ -147,7 +151,18 @@ foreach ($e in $rejected) {
     Write-Host ("{0}  from {1,-15} {2}" -f (Format-Local $e.Occurred), $(if ($e.IpAddress) { $e.IpAddress } else { "unknown IP" }), $e.Message)
 }
 
-# 5. Changes to users, teams, roles and API keys
+# 5. OIDC token exchanges, per identity and space
+Write-Host ""
+Write-Host "-- OIDC token exchanges --"
+if ($oidc.Count -eq 0) { Write-Host "None." }
+$oidc | Group-Object {
+    if ("$($_.Message)" -match 'on behalf of (.+?), matching to OIDC identity (.+)$') { "$($Matches[1]) via '$($Matches[2])'" } else { "$($_.Message)" }
+} | Sort-Object Count -Descending | ForEach-Object {
+    $last = $_.Group | Sort-Object { [DateTimeOffset]::Parse("$($_.Occurred)") } -Descending | Select-Object -First 1
+    Write-Host ("{0,3} x  {1}, last {2}" -f $_.Count, $_.Name, (Format-Local $last.Occurred))
+}
+
+# 6. Changes to users, teams, roles and API keys
 Write-Host ""
 Write-Host "-- Changes to users, teams and API keys --"
 if ($identity.Count -eq 0) { Write-Host "None." }
@@ -155,7 +170,7 @@ foreach ($e in $identity) {
     Write-Host ("{0}  {1,-10} by {2}: {3}" -f (Format-Local $e.Occurred), $e.Category, $e.Username, $e.Message)
 }
 
-# 6. Things worth a look
+# 7. Things worth a look
 $flags = @()
 foreach ($g in ($rejected | Group-Object { if ($_.IpAddress) { $_.IpAddress } else { "an unknown IP" } })) {
     $flags += "$($g.Count) webhook call(s) with a wrong or missing secret from $($g.Name)"
@@ -173,7 +188,7 @@ foreach ($e in $ok) {
         $flags += "'$($e.Username)' signed in out of hours ($(Format-Local $e.Occurred))"
     }
 }
-$newUsers = @($identity | Where-Object { $_.Category -eq "Created" -and (@($_.RelatedDocumentIds) -match '^Users-').Count -gt 0 -and $_.Message -notmatch 'API key' })
+$newUsers = @($identity | Where-Object { $_.Category -eq "Created" -and "$($_.Message)" -match '^User .+ has been created' })
 foreach ($e in $newUsers) { $flags += "New user: $($e.Message)" }
 
 Write-Host ""
@@ -182,5 +197,5 @@ if ($flags.Count -eq 0) { Write-Host "Nothing unusual." }
 $flags | Select-Object -Unique | ForEach-Object { Write-Warning $_ }
 
 $people = @($ok.Username | Select-Object -Unique).Count
-Write-Highlight "Access audit ($lookbackHours h): $($ok.Count) sign-ins by $people user(s), $($bad.Count) failed, $($rejected.Count) rejected webhook call(s), $($identity.Count) user/team/key change(s), $(@($flags | Select-Object -Unique).Count) flag(s)."
+Write-Highlight "Access audit ($lookbackHours h): $($ok.Count) sign-ins by $people user(s), $($bad.Count) failed, $($rejected.Count) rejected webhook call(s), $($oidc.Count) OIDC token exchange(s), $($identity.Count) user/team/key change(s), $(@($flags | Select-Object -Unique).Count) flag(s)."
 $global:LASTEXITCODE = 0
