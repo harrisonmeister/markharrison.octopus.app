@@ -67,16 +67,24 @@ if (-not $user.IsService) { throw "'$accountName' is a person, not a service acc
 if (-not $user.IsActive) { throw "'$accountName' is inactive, so there's nothing to rotate." }
 Write-Host "Rotating API keys for $($user.DisplayName) ($($user.Id))."
 
-# 1. Create the new key
-$expires = (Get-Date).ToUniversalTime().AddDays($lifetimeDays).ToString("o")
+# 1. Create the new key. Expires uses the same format as the API docs (UTC, millisecond precision).
+#    Since 2025.4 keys must expire within the server's maximum (366 days by default), and a key with
+#    no readable expiry date is rejected as if it never expires.
+if ($lifetimeDays -lt 1 -or $lifetimeDays -gt 366) { throw "Project.KeyRotation.KeyLifetimeDays must be between 1 and 366 (it's $lifetimeDays)." }
+$expires = [DateTime]::UtcNow.AddDays($lifetimeDays).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", [Globalization.CultureInfo]::InvariantCulture)
 $body = @{
     Purpose = "Rotated by $($OctopusParameters['Octopus.Runbook.Name']) ($taskId)"
     Expires = $expires
 } | ConvertTo-Json
+Write-Host "Requesting a key that expires $expires ($lifetimeDays days)."
 try {
     $created = Invoke-RestMethod -Method Post -Uri "$server/api/users/$($user.Id)/apikeys" -Headers $headers -Body $body -ContentType "application/json"
 } catch {
-    throw "Couldn't create an API key for '$accountName'. The OIDC service account needs UserEdit. $($_.ErrorDetails.Message)"
+    $status = [int]$_.Exception.Response.StatusCode
+    if ($status -in 401, 403) {
+        throw "Couldn't create an API key for '$accountName' (HTTP $status). The OIDC service account needs UserEdit. $($_.ErrorDetails.Message)"
+    }
+    throw "Octopus rejected the new API key for '$accountName' (HTTP $status). Request body: $body`n$($_.ErrorDetails.Message)"
 }
 # The secret only comes back once, in this response. A real rotation would hand it to a secret store
 # here (Azure Key Vault, AWS Secrets Manager, a GitHub secret). The demo drops it and never logs it.
