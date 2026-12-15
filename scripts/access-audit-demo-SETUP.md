@@ -28,7 +28,7 @@ Both runbooks live in **Group infrastructure**. Key rotation is an infrastructur
 | `Project.markharrison.OIDC.Account` | already there |
 | `Project.KeyRotation.ServiceAccount` | `svc-demo-ci` |
 | `Project.KeyRotation.KeepKeys` | `2` (optional) |
-| `Project.KeyRotation.KeyLifetimeDays` | `7` (optional) |
+| `Project.KeyRotation.KeyLifetimeMinutes` | `50` (optional, 5 to 55: a key can't outlive the OIDC token that creates it) |
 | `Project.AccessAudit.LookbackHours` | `24` (optional) |
 | `Project.AccessAudit.IgnoreUsers` | the OIDC service account's username (optional, keeps its token exchanges out of the sign-in list) |
 | `Project.AccessAudit.FailedLoginLimit` | `3` (optional) |
@@ -51,7 +51,7 @@ Group infrastructure > Runbook Triggers > Create trigger > **Scheduled**:
 - Schedule: Cron expression `0 0/30 8-17 * * Mon-Fri`
 - Time zone: London
 
-That works out at 20 runs a day on weekdays and nothing overnight or at weekends.
+That works out at 20 runs a day on weekdays and nothing overnight or at weekends. Each key lasts 50 minutes, so during working hours there's always a valid key, with about 20 minutes of overlap between the old one and the new one. Outside those hours svc-demo-ci has no working key, which suits a demo. Octopus won't create a key that outlives the credential creating it, and the OIDC access token lasts about an hour, so longer-lived keys aren't possible with this setup.
 
 ## 5. Webhook trigger
 

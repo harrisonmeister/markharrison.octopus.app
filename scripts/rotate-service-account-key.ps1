@@ -16,8 +16,10 @@
 #                                         another user's API keys.
 #   Project.KeyRotation.ServiceAccount    Username of the service account whose key is rotated (e.g. svc-demo-ci)
 #   Project.KeyRotation.KeepKeys          Optional, how many keys to keep, newest first (default 2)
-#   Project.KeyRotation.KeyLifetimeDays   Optional, how long each new key lasts (default 7)
-#   Project.KeyRotation.KeyLifetimeMinutes  Optional, overrides KeyLifetimeDays (for testing short-lived keys)
+#   Project.KeyRotation.KeyLifetimeMinutes  Optional, how long each new key lasts (default 50, at most 55).
+#                                         Octopus won't let a key outlive the credential that creates it,
+#                                         and the OIDC access token lasts about an hour. With the trigger
+#                                         every 30 minutes, 50 minutes leaves about 20 minutes of overlap.
 
 $ErrorActionPreference = "Stop"
 
@@ -52,7 +54,7 @@ $accountName = $OctopusParameters["Project.KeyRotation.ServiceAccount"]
 if ([string]::IsNullOrWhiteSpace($accountName)) { throw "Set Project.KeyRotation.ServiceAccount to the service account's username." }
 $accountName  = $accountName.Trim()
 $keepKeys     = [int](Get-OptionalValue "Project.KeyRotation.KeepKeys" "2")
-$lifetimeDays = [int](Get-OptionalValue "Project.KeyRotation.KeyLifetimeDays" "7")
+$lifetimeMinutes = [int](Get-OptionalValue "Project.KeyRotation.KeyLifetimeMinutes" "50")
 if ($keepKeys -lt 1) { throw "Project.KeyRotation.KeepKeys must be at least 1, or the new key would be deleted too." }
 
 $server  = $OctopusParameters["Octopus.Web.ServerUri"].TrimEnd('/')
@@ -69,11 +71,8 @@ if (-not $user.IsActive) { throw "'$accountName' is inactive, so there's nothing
 Write-Host "Rotating API keys for $($user.DisplayName) ($($user.Id))."
 
 # 1. Create the new key. Expires uses the same format as the portal (UTC, millisecond precision).
-#    Since 2025.4 keys must expire within the server's maximum (366 days by default), and a key with
-#    no readable expiry date is rejected as if it never expires.
-#    Project.KeyRotation.KeyLifetimeMinutes, if set, overrides the days (for testing short-lived keys).
-if ($lifetimeDays -lt 1 -or $lifetimeDays -gt 366) { throw "Project.KeyRotation.KeyLifetimeDays must be between 1 and 366 (it's $lifetimeDays)." }
-$lifetimeMinutes = [int](Get-OptionalValue "Project.KeyRotation.KeyLifetimeMinutes" "$($lifetimeDays * 1440)")
+#    A key can't outlive the credential that creates it: here, the OIDC access token (about an hour).
+if ($lifetimeMinutes -lt 5 -or $lifetimeMinutes -gt 55) { throw "Project.KeyRotation.KeyLifetimeMinutes must be between 5 and 55, because a key can't outlive the OIDC access token that creates it (it's $lifetimeMinutes)." }
 $expires = [DateTime]::UtcNow.AddMinutes($lifetimeMinutes).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", [Globalization.CultureInfo]::InvariantCulture)
 # Same shape as the request the web portal sends when you create a key by hand
 $body = [ordered]@{
